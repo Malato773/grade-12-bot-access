@@ -21,6 +21,7 @@ import { hasApprovedParent, PARENT_GROUP_LINK } from "./parent-rules";
 import { genderSchema } from "./admin-record-rules";
 import { PORTAL_BUTTONS } from "./portal-links";
 import { examEntryDecision, matchesStudentRegistration, type ExamBotEntry } from "./exam-bot-rules";
+import { canConfirmExamDevice, EXAM_DEVICES, EXAM_DEVICE_PREFIX, type ExamDeviceChoice } from "./exam-device-rules";
 
 async function rosterSections() {
   const { students } = await loadRoster();
@@ -718,7 +719,45 @@ export const adminExamBotEntries = createServerFn({ method: "POST" })
     const list = (rows ?? []).flatMap((r) => { try { return [JSON.parse(r.value) as ExamBotEntry]; } catch { return []; } });
     const { data: joins, error: joinError } = await db.from("student_joins").select("full_name,telegram_handle").eq("grade", "12");
     if (joinError) throw new Error("Could not check student records");
-    return list.sort((a, b) => b.entered_at.localeCompare(a.entered_at)).map((r) => ({ ...r, username_matches: matchesStudentRegistration(r.full_name, r.telegram_handle, joins ?? []) }));
+    const { data: devices, error: deviceError } = await db.from("app_settings").select("key,value").like("key", `${EXAM_DEVICE_PREFIX}%`);
+    if (deviceError) throw new Error("Could not load device confirmations");
+    const choices = new Map((devices ?? []).map((r) => [r.key, JSON.parse(r.value) as ExamDeviceChoice]));
+    return list.sort((a, b) => b.entered_at.localeCompare(a.entered_at)).map((r) => ({ ...r, username_matches: matchesStudentRegistration(r.full_name, r.telegram_handle, joins ?? []), device_choice: choices.get(`${EXAM_DEVICE_PREFIX}${normalizeName(r.full_name)}`) ?? null }));
+  });
+
+async function checkDeviceEligibility(name: string, username: string) {
+  const { students } = await loadRoster();
+  const student = students.find((s) => normalizeName(s.name) === normalizeName(name) && s.grade === "12");
+  if (!student) return null;
+  const db = await getDb();
+  const { data: joins, error: joinError } = await db.from("student_joins").select("full_name,telegram_handle").eq("grade", "12");
+  const { data: rows, error: entryError } = await db.from("app_settings").select("value").eq("key", `${EXAM_BOT_PREFIX}${username.toLowerCase()}`);
+  if (joinError || entryError) throw new Error("Could not check registrations");
+  const entries = (rows ?? []).map((r) => JSON.parse(r.value) as ExamBotEntry);
+  return canConfirmExamDevice(student.name, username, student.grade, joins ?? [], entries) ? student : null;
+}
+
+export const checkExamDeviceRegistration = createServerFn({ method: "POST" })
+  .inputValidator((d) => z.object({ name: z.string().trim().min(3).max(120), handle }).parse(d))
+  .handler(async ({ data }) => {
+    const student = await checkDeviceEligibility(data.name, data.handle);
+    if (!student) return { ok: false as const };
+    const db = await getDb();
+    const { data: choice, error } = await db.from("app_settings").select("value").eq("key", `${EXAM_DEVICE_PREFIX}${normalizeName(student.name)}`).maybeSingle();
+    if (error) throw new Error("Could not load confirmation");
+    return { ok: true as const, name: student.name, section: student.section, choice: choice ? JSON.parse(choice.value) as ExamDeviceChoice : null };
+  });
+
+export const confirmExamDevice = createServerFn({ method: "POST" })
+  .inputValidator((d) => z.object({ name: z.string().trim().min(3).max(120), handle, device: z.enum(EXAM_DEVICES), other: z.string().trim().max(120).default("") }).refine((d) => d.device !== "Other" || d.other.length >= 2, "Enter your device").parse(d))
+  .handler(async ({ data }) => {
+    const student = await checkDeviceEligibility(data.name, data.handle);
+    if (!student) return { ok: false as const };
+    const db = await getDb();
+    const choice: ExamDeviceChoice = { device: data.device, other: data.device === "Other" ? data.other : "", confirmed_at: new Date().toISOString() };
+    const { error } = await db.from("app_settings").upsert({ key: `${EXAM_DEVICE_PREFIX}${normalizeName(student.name)}`, value: JSON.stringify(choice) });
+    if (error) throw new Error("Could not save device confirmation");
+    return { ok: true as const, choice };
   });
 
 export const adminEditExamBotEntry = createServerFn({ method: "POST" })
