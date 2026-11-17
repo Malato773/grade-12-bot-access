@@ -41,10 +41,12 @@ function Index() {
   const [support, setSupport] = useState("@bhsss_admin");
   const [sections, setSections] = useState<Record<string, string[]>>({});
   const [examVisible, setExamVisible] = useState(true);
+  const [examMode, setExamMode] = useState<"portal" | "device">("portal");
 
   useEffect(() => {
     const requestedTab = new URLSearchParams(window.location.search).get("tab");
     if (requestedTab === "examtest" || requestedTab === "exambot") setTab(requestedTab);
+    if (new URLSearchParams(window.location.search).get("mode") === "device") setExamMode("device");
     getPublicSettings().then((s) => { setSupport(s.support_handle); setSections(s.sections); setExamVisible(s.exam_test_visible); }).catch(() => {});
   }, []);
 
@@ -95,7 +97,7 @@ function Index() {
             This page is not available right now.
           </div>
         )}
-        {tab === "exambot" && <ExamBotFlow key="b" supportUrl={supportUrl} />}
+        {tab === "exambot" && <ExamBotFlow key={examMode} supportUrl={supportUrl} initialMode={examMode} />}
         {tab === "admin" && <AdminArea key="a" onClose={() => setTab(null)} />}
       </main>
 

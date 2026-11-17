@@ -7,11 +7,11 @@ import { Button } from "@/components/ui/button";
 import { ExamDeviceForm } from "./ExamDeviceForm";
 import type { ExamDeviceChoice } from "@/lib/exam-device-rules";
 
-export function ExamBotFlow({ supportUrl }: { supportUrl: string }) {
+export function ExamBotFlow({ supportUrl, initialMode = "portal" }: { supportUrl: string; initialMode?: "portal" | "device" }) {
   const checkName = useServerFn(checkGrade12Name);
   const enter = useServerFn(enterExamPortalBot);
   const checkDevice = useServerFn(checkExamDeviceRegistration);
-  const [mode, setMode] = useState<"portal" | "device">("portal");
+  const [mode, setMode] = useState<"portal" | "device">(initialMode);
   const [choice, setChoice] = useState<ExamDeviceChoice | null>(null);
   const [step, setStep] = useState<"name" | "handle" | "done">("name");
   const [name, setName] = useState("");
