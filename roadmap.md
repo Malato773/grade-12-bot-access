@@ -14,3 +14,4 @@
 - [x] Point Telegram verification and Grade 12 buttons to the published Lovable portal and connect the bot webhook there; live page, signed webhook, registered webhook, and menu verified.
 - [x] Add exam bot username editing/reset, student-record matching, duplicate protection, and returning-student access; rule tests and signed-in admin/returning-student checks passed.
 - [x] Add exam-device confirmation for Grade 12 students registered in both group and exam portal, with saved choices in admin; eligibility tests and saved-answer admin readback passed, temporary test answer removed.
+- [x] Remove Exam test and Exam device from portal/admin views and Telegram buttons without deleting existing records.

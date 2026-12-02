@@ -42,7 +42,7 @@ export function ExamBotEntriesPanel({ token }: { token: string }) {
       {shown.length === 0 ? <p className="text-muted-foreground">No one yet.</p> : (
         <div className="overflow-x-auto rounded-xl border">
           <table className="w-full text-sm">
-            <thead className="text-left text-muted-foreground"><tr><th className="p-2">Name</th><th className="p-2">Section</th><th className="p-2">Telegram</th><th className="p-2">Student record</th><th className="p-2">Exam device</th><th className="p-2">Confirmed</th><th className="p-2">Entered</th></tr></thead>
+            <thead className="text-left text-muted-foreground"><tr><th className="p-2">Name</th><th className="p-2">Section</th><th className="p-2">Telegram</th><th className="p-2">Student record</th><th className="p-2">Entered</th></tr></thead>
             <tbody>
               {shown.map((r) => (
                 <tr key={r.telegram_handle} className="border-t">
@@ -50,8 +50,6 @@ export function ExamBotEntriesPanel({ token }: { token: string }) {
                   <td className="p-2">12{r.section}</td>
                   <td className="p-2">{editing === r.telegram_handle ? <form className="flex items-center gap-1" onSubmit={(e) => { e.preventDefault(); void save(r.telegram_handle); }}><input className="field min-w-40" aria-label="Edit Telegram username" maxLength={33} value={username} onChange={(e) => setUsername(e.target.value)} autoFocus /><Button type="submit" variant="ghost" size="icon" aria-label="Save username" title="Save username" disabled={busy}><Check className="size-4" /></Button><Button type="button" variant="ghost" size="icon" aria-label="Cancel edit" title="Cancel edit" onClick={() => setEditing(null)}><X className="size-4" /></Button></form> : r.telegram_handle}</td>
                   <td className={`p-2 ${r.username_matches ? "text-success" : "text-destructive"}`}>{r.username_matches ? "Correct" : "Does not match"}</td>
-                  <td className="p-2">{r.device_choice ? r.device_choice.device === "Other" ? r.device_choice.other : r.device_choice.device : "Not confirmed"}</td>
-                  <td className="p-2">{r.device_choice ? new Date(r.device_choice.confirmed_at).toLocaleString() : "—"}</td>
                   <td className="p-2">{new Date(r.entered_at).toLocaleString()}</td>
                 </tr>
               ))}

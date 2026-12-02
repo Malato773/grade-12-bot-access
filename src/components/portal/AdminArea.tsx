@@ -1,6 +1,5 @@
 import { NotificationHistory, RegistrationHistory } from "./AdminRecords";
 import { BroadcastPanel } from "./AdminBroadcast";
-import { ExamTestPanel } from "./AdminExamTest";
 import { ExamBotEntriesPanel } from "./AdminExamBot";
 import { SetupStatus } from "./SetupStatus";
 import { matchesAdminSearch } from "@/lib/admin-record-rules";
@@ -12,9 +11,9 @@ import {
   adminLogin, adminGetData, adminUpdateSettings, adminDecideParent, adminResetStudent, adminTestBot, adminUnban, adminResolveAlert,
   adminDeleteParent, adminAddPerson, adminEditPerson, adminRemovePerson, adminUpdateStudentHandle,
 } from "@/lib/portal.functions";
-import { ShieldCheck, X, ShieldAlert, Plus, Pencil, Trash2, RotateCcw, AtSign, Users, GraduationCap, Presentation, CalendarClock, Bell, Megaphone, ClipboardCheck, Settings, Bot, type LucideIcon } from "lucide-react";
+import { ShieldCheck, X, ShieldAlert, Plus, Pencil, Trash2, RotateCcw, AtSign, Users, GraduationCap, Presentation, CalendarClock, Bell, Megaphone, Settings, Bot, type LucideIcon } from "lucide-react";
 
-const TAB_ICONS: Record<string, LucideIcon> = { security: ShieldAlert, parents: Users, students: GraduationCap, teachers: Presentation, registrations: CalendarClock, notifications: Bell, broadcast: Megaphone, "exam test": ClipboardCheck, "exam bot": Bot, settings: Settings };
+const TAB_ICONS: Record<string, LucideIcon> = { security: ShieldAlert, parents: Users, students: GraduationCap, teachers: Presentation, registrations: CalendarClock, notifications: Bell, broadcast: Megaphone, "exam bot": Bot, settings: Settings };
 import { GlassIcon } from "./GlassIcon";
 
 type Data = Awaited<ReturnType<typeof adminGetData>>;
@@ -67,7 +66,7 @@ function LoginModal({ onClose, onSuccess }: { onClose: () => void; onSuccess: (t
   );
 }
 
-type View = "security" | "parents" | "students" | "teachers" | "registrations" | "notifications" | "broadcast" | "exam test" | "exam bot" | "settings";
+type View = "security" | "parents" | "students" | "teachers" | "registrations" | "notifications" | "broadcast" | "exam bot" | "settings";
 
 function Dashboard({ token, onLogout }: { token: string; onLogout: () => void }) {
   const get = useServerFn(adminGetData);
@@ -125,8 +124,8 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
         <Stat label="Locked names" value={banned.length} />
       </div>
       <div className="tab-scroller mt-5 flex snap-x gap-2 overflow-x-auto rounded-2xl border bg-secondary/40 p-1.5">
-        {(["security", "parents", "students", "teachers", "registrations", "notifications", "broadcast", "exam test", "exam bot", "settings"] as View[]).map((v) => (
-          <Button key={v} variant="ghost" onClick={() => { setView(v); setQ(""); }} className={`shrink-0 snap-start gap-2 whitespace-nowrap rounded-xl text-sm capitalize ${view === v ? "glow bg-primary/15 text-primary hover:bg-primary/20" : "text-muted-foreground hover:text-foreground"}`}>{(() => { const I = TAB_ICONS[v]!; return <I size={16} />; })()}{v}{v === "security" && openAlerts.length > 0 ? ` (${openAlerts.length})` : ""}</Button>
+        {(["security", "parents", "students", "teachers", "registrations", "notifications", "broadcast", "exam bot", "settings"] as View[]).map((v) => (
+          <Button key={v} variant="ghost" onClick={() => { setView(v); setQ(""); }} className={`shrink-0 snap-start gap-2 whitespace-nowrap rounded-xl text-sm capitalize ${view === v ? "glow bg-primary/15 text-primary hover:bg-primary/20" : "text-muted-foreground hover:text-foreground"}`}>{(() => { const I = TAB_ICONS[v]; return I ? <I size={16} /> : null; })()}{v}{v === "security" && openAlerts.length > 0 ? ` (${openAlerts.length})` : ""}</Button>
         ))}
       </div>
 
@@ -141,7 +140,6 @@ function Dashboard({ token, onLogout }: { token: string; onLogout: () => void })
         {view === "registrations" && <RegistrationHistory token={token} />}
         {view === "notifications" && <NotificationHistory token={token} />}
         {view === "broadcast" && <BroadcastPanel token={token} />}
-        {view === "exam test" && <ExamTestPanel token={token} />}
         {view === "exam bot" && <ExamBotEntriesPanel token={token} />}
         {(view === "parents" || view === "teachers") && <input className="field mb-3" aria-label="Search admin records" placeholder="Search name or Telegram username…" value={q} onChange={(e) => setQ(e.target.value)} />}
         {view === "security" && (

@@ -6,11 +6,10 @@ import { getPublicSettings } from "@/lib/portal.functions";
 import { StudentFlow } from "@/components/portal/StudentFlow";
 import { TeacherFlow } from "@/components/portal/TeacherFlow";
 import { ParentFlow } from "@/components/portal/ParentFlow";
-import { ExamTestFlow } from "@/components/portal/ExamTestFlow";
 import { ExamBotFlow } from "@/components/portal/ExamBotFlow";
 import { AdminArea } from "@/components/portal/AdminArea";
 import { GlassIcon } from "@/components/portal/GlassIcon";
-import { ClipboardCheck, GraduationCap, Presentation, Users, ShieldCheck, Bot, type LucideIcon } from "lucide-react";
+import { GraduationCap, Presentation, Users, ShieldCheck, Bot, type LucideIcon } from "lucide-react";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -26,12 +25,11 @@ export const Route = createFileRoute("/")({
   component: Index,
 });
 
-type Tab = "student" | "teacher" | "parent" | "examtest" | "exambot" | "admin";
+type Tab = "student" | "teacher" | "parent" | "exambot" | "admin";
 const TABS: { id: Tab; icon: LucideIcon; label: string; hint: string }[] = [
   { id: "student", icon: GraduationCap, label: "Students", hint: "Grade 9–12" },
   { id: "teacher", icon: Presentation, label: "Teachers", hint: "Staff roster" },
   { id: "parent", icon: Users, label: "Parents", hint: "Request access" },
-  { id: "examtest", icon: ClipboardCheck, label: "Exam test", hint: "Grade 12 only" },
   { id: "exambot", icon: Bot, label: "Exam portal", hint: "Grade 12 only" },
   { id: "admin", icon: ShieldCheck, label: "Admin", hint: "Dashboard" },
 ];
@@ -40,14 +38,11 @@ function Index() {
   const [tab, setTab] = useState<Tab | null>(null);
   const [support, setSupport] = useState("@bhsss_admin");
   const [sections, setSections] = useState<Record<string, string[]>>({});
-  const [examVisible, setExamVisible] = useState(true);
-  const [examMode, setExamMode] = useState<"portal" | "device">("portal");
 
   useEffect(() => {
     const requestedTab = new URLSearchParams(window.location.search).get("tab");
-    if (requestedTab === "examtest" || requestedTab === "exambot") setTab(requestedTab);
-    if (new URLSearchParams(window.location.search).get("mode") === "device") setExamMode("device");
-    getPublicSettings().then((s) => { setSupport(s.support_handle); setSections(s.sections); setExamVisible(s.exam_test_visible); }).catch(() => {});
+    if (requestedTab === "exambot") setTab(requestedTab);
+    getPublicSettings().then((s) => { setSupport(s.support_handle); setSections(s.sections); }).catch(() => {});
   }, []);
 
   const supportUrl = `https://t.me/${support.replace(/^@/, "")}`;
@@ -68,8 +63,8 @@ function Index() {
         <p className="mt-2 text-sm text-muted-foreground">Official Verification Portal</p>
       </header>
 
-      <nav className="mt-8 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-        {TABS.filter((t) => t.id !== "examtest" || examVisible).map((t) => (
+      <nav className="mt-8 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+        {TABS.map((t) => (
           <button
             key={t.id}
             onClick={() => setTab(t.id)}
@@ -91,13 +86,7 @@ function Index() {
         {tab === "student" && <StudentFlow key="s" sections={sections} supportUrl={supportUrl} support={support} />}
         {tab === "teacher" && <TeacherFlow key="t" supportUrl={supportUrl} support={support} />}
         {tab === "parent" && <ParentFlow key="p" supportUrl={supportUrl} support={support} />}
-        {tab === "examtest" && examVisible && <ExamTestFlow key="e" supportUrl={supportUrl} />}
-        {tab === "examtest" && !examVisible && (
-          <div className="glass rounded-2xl p-8 text-center text-muted-foreground">
-            This page is not available right now.
-          </div>
-        )}
-        {tab === "exambot" && <ExamBotFlow key={examMode} supportUrl={supportUrl} initialMode={examMode} />}
+        {tab === "exambot" && <ExamBotFlow key="exambot" supportUrl={supportUrl} />}
         {tab === "admin" && <AdminArea key="a" onClose={() => setTab(null)} />}
       </main>
 
