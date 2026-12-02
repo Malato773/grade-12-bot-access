@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { createHash, timingSafeEqual } from "crypto";
 import { PARENT_GROUP_LINK } from "@/lib/parent-rules";
 import { PORTAL_BUTTONS } from "@/lib/portal-links";
+import { telegramUpdateSchema } from "@/lib/telegram-moderation-rules";
 
 function expectedSecret(token: string) {
   return createHash("sha256").update(`tg-webhook:${token}`).digest("base64url");
@@ -17,8 +18,16 @@ export const Route = createFileRoute("/api/public/telegram/webhook")({
         const want = Buffer.from(expectedSecret(token));
         if (got.length !== want.length || !timingSafeEqual(got, want)) return new Response("Unauthorized", { status: 401 });
 
-        const update = await request.json().catch(() => null);
-        const msg = update?.message;
+        const parsed = telegramUpdateSchema.safeParse(await request.json().catch(() => null));
+        if (!parsed.success) return new Response("Invalid update", { status: 400 });
+        const update = parsed.data;
+        const groupMessage = update.message ?? update.edited_message;
+        if (groupMessage && ["group", "supergroup"].includes(groupMessage.chat.type)) {
+          const { handleGroupModeration } = await import("@/lib/telegram-moderation.server");
+          await handleGroupModeration(update);
+          return Response.json({ ok: true });
+        }
+        const msg = update.message;
         if (!msg?.chat?.id || msg.chat.type !== "private") return Response.json({ ok: true });
 
         const { getDb, telegramCall } = await import("@/lib/portal.server");
