@@ -1,9 +1,74 @@
 import { getDb, telegramCall } from "./portal.server";
-import { isGroupAdmin, MODERATION_OWNER_ID, MUTED_PERMISSIONS, violationReason, type ModerationMessage, type ModerationUpdate } from "./telegram-moderation-rules";
+import { z } from "zod";
+import { ethiopiaTime, isGroupAdmin, MODERATION_OWNER_ID, MUTED_PERMISSIONS, violationReason, type ModerationMessage, type ModerationUpdate } from "./telegram-moderation-rules";
 
-async function ownerAlert(text: string) {
-  const result = await telegramCall("sendMessage", { chat_id: MODERATION_OWNER_ID, text, link_preview_options: { is_disabled: true } });
+async function ownerAlert(text: string, extras: Record<string, unknown> = {}) {
+  const result = await telegramCall("sendMessage", { ...extras, chat_id: MODERATION_OWNER_ID, text, link_preview_options: { is_disabled: true } });
   if (!result.ok) throw new Error("Private moderation alert delivery failed");
+}
+
+function escapeHtml(text: string) {
+  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+const eventSchema = z.object({
+  group_id: z.number().int().safe().negative(),
+  user_id: z.number().int().positive().safe(),
+  alert: z.string().max(4096),
+  outcomes: z.array(z.string()),
+  completed_at: z.string(),
+  unmuted: z.boolean().optional(),
+});
+
+/** Callbacks reference a persisted event, never client-supplied target IDs. */
+export async function handleModerationCallback(update: ModerationUpdate) {
+  const callback = update.callback_query;
+  if (!callback) return;
+  const answer = async (text: string) => {
+    await telegramCall("answerCallbackQuery", { callback_query_id: callback.id, text, show_alert: true });
+  };
+  if (callback.from.id !== MODERATION_OWNER_ID || callback.message?.chat.type !== "private" || callback.message.chat.id !== MODERATION_OWNER_ID) {
+    await answer("Only the moderation owner can use this private action.");
+    return;
+  }
+  const match = /^mod:(u|r):(\d{1,16})$/.exec(callback.data ?? "");
+  if (!match) { await answer("Unknown moderation action."); return; }
+  const db = await getDb();
+  const eventKey = `telegram_moderation_update:${match[2]}`;
+  const { data: row, error } = await db.from("app_settings").select("value").eq("key", eventKey).maybeSingle();
+  let raw: unknown = null;
+  try { raw = JSON.parse(row?.value ?? "null"); } catch { /* Old or incomplete event. */ }
+  const parsed = eventSchema.safeParse(raw);
+  if (error || !parsed.success) { await answer("This moderation record is unavailable."); return; }
+  const event = parsed.data;
+  // Recheck the owner's live group role, including for private student-record review.
+  const owner = await telegramCall("getChatMember", { chat_id: event.group_id, user_id: MODERATION_OWNER_ID });
+  if (!owner.ok || !isGroupAdmin(owner.result?.status)) { await answer("You must still be an admin of this group."); return; }
+  if (match[1] === "r") {
+    await ownerAlert(event.alert, { parse_mode: "HTML" });
+    await answer("The saved moderation details were sent privately.");
+    return;
+  }
+  if (event.unmuted) { await answer("This member was already unmuted."); return; }
+  const { data: active } = await db.from("app_settings").select("value").eq("key", `telegram_moderation_group:${event.group_id}`).maybeSingle();
+  if (active?.value !== "enabled") { await answer("Moderation is disabled; use Telegram's member controls to unmute."); return; }
+  const me = await telegramCall("getMe");
+  const bot = me.ok && me.result?.id ? await telegramCall("getChatMember", { chat_id: event.group_id, user_id: me.result.id }) : null;
+  if (!bot?.ok || !isGroupAdmin(bot.result?.status) || !bot.result?.can_restrict_members) { await answer("The bot needs Restrict Users permission."); return; }
+  const target = await telegramCall("getChatMember", { chat_id: event.group_id, user_id: event.user_id });
+  if (!target.ok || isGroupAdmin(target.result?.status) || !["restricted", "member"].includes(target.result?.status)) { await answer("This member cannot be changed safely."); return; }
+  const chat = await telegramCall("getChat", { chat_id: event.group_id });
+  if (!chat.ok || !chat.result?.permissions) { await answer("Cannot read the group's current permissions."); return; }
+  const claim = await db.from("app_settings").insert({ key: `telegram_moderation_update:${update.update_id}`, value: "callback_processing" });
+  if (claim.error?.code === "23505") { await answer("This action was already processed."); return; }
+  if (claim.error) throw new Error("Cannot record moderation callback");
+  const result = await telegramCall("restrictChatMember", { chat_id: event.group_id, user_id: event.user_id, permissions: chat.result.permissions, use_independent_chat_permissions: true });
+  const outcome = result.ok ? "Member unmuted (group defaults restored)" : `Unmute failed: ${result.description ?? "Telegram error"}`;
+  const saved = await db.from("app_settings").update({ value: JSON.stringify({ ...event, alert: `${event.alert}\n\n${escapeHtml(outcome)}\n🕒 ${ethiopiaTime(new Date())}`, unmuted: result.ok, outcomes: [...event.outcomes, outcome] }) }).eq("key", eventKey);
+  if (saved.error) throw new Error("Cannot save unmute outcome");
+  await ownerAlert(`${outcome}\nGroup ID: ${event.group_id}\nTelegram user ID: ${event.user_id}\nTime: ${ethiopiaTime(new Date())}`);
+  if (result.ok) await telegramCall("editMessageReplyMarkup", { chat_id: MODERATION_OWNER_ID, message_id: callback.message.message_id, reply_markup: { inline_keyboard: [[{ text: "🔎 Review", callback_data: `mod:r:${match[2]}` }]] } });
+  await answer(result.ok ? "Member unmuted. Group-default permissions restored." : "Unmute failed; the member remains restricted.");
 }
 
 async function registeredDetails(message: ModerationMessage) {
@@ -19,7 +84,7 @@ async function registeredDetails(message: ModerationMessage) {
   const { data: students, error } = await db.from("student_joins").select("full_name,grade,section,stream,joined_at").ilike("telegram_handle", handle).limit(2);
   if (error) throw new Error("Cannot check student registration");
   const student = students?.length === 1 ? students[0] : null;
-  if (student) return `${header}\nRegistered name: ${student.full_name}\nGrade: ${student.grade ?? "Not recorded"}\nSection: ${student.section ?? "Not recorded"}\nStream: ${student.stream ?? "Not recorded"}\nRegistered: ${student.joined_at ?? "Not recorded"}`;
+  if (student) return `${header}\nRegistered name: ${student.full_name}\nGrade: ${student.grade ?? "Not recorded"}\nSection: ${student.section ?? "Not recorded"}\nStream: ${student.stream ?? "Not recorded"}\nRegistered: ${student.joined_at ? ethiopiaTime(new Date(student.joined_at)) : "Not recorded"}`;
   return `${header}\nRegistration: ${students?.length ? "Multiple matches; manual review required" : "No matching student registration"}`;
 }
 
@@ -75,11 +140,14 @@ export async function handleGroupModeration(update: ModerationUpdate) {
   if (claim.error?.code === "23505") return;
   if (claim.error) throw new Error("Cannot record moderation event");
   const outcomes: string[] = [];
+  let restricted = false;
+  let unmuted = false;
   try {
     if (command === "/unmute") {
       const chat = await telegramCall("getChat", { chat_id: message.chat.id });
       if (!chat.ok || !chat.result?.permissions) throw new Error("Cannot read group default permissions");
       const restored = await telegramCall("restrictChatMember", { chat_id: message.chat.id, user_id: target.from.id, permissions: chat.result.permissions, use_independent_chat_permissions: true });
+      unmuted = restored.ok;
       outcomes.push(restored.ok ? "Member unmuted (group defaults restored)" : `Unmute failed: ${restored.description ?? "Telegram error"}`);
     } else {
       for (const [method, body, label] of [
@@ -88,16 +156,28 @@ export async function handleGroupModeration(update: ModerationUpdate) {
       ] as const) {
         try {
           const result = await telegramCall(method, body);
+          if (method === "restrictChatMember") restricted = result.ok;
           outcomes.push(`${label}: ${result.ok ? "successful" : `failed — ${result.description ?? "Telegram error"}`}`);
         } catch { outcomes.push(`${label}: network failure`); }
       }
+      if (restricted) {
+        try {
+          // No student identity or school records are disclosed to the group.
+          const notice = await telegramCall("sendMessage", { chat_id: message.chat.id, text: "⚠️ A member was muted for breaking group rules. Please keep posts appropriate and do not share links.", link_preview_options: { is_disabled: true } });
+          outcomes.push(notice.ok ? "Group warning: sent" : "Group warning: delivery failed");
+        } catch { outcomes.push("Group warning: network failure"); }
+      }
     }
     const details = await registeredDetails(target).catch(() => `User ID: ${target.from?.id}\nRegistration lookup unavailable`);
-    await ownerAlert(`Group moderation alert\nGroup: ${message.chat.title ?? message.chat.id}\n${outcomes.join("\n")}\nReason: ${reason ?? "Owner requested unmute"}\n${details}\nMessage ID: ${target.message_id}\nTime: ${new Date(target.date * 1000).toISOString()}`);
-    const saved = await db.from("app_settings").update({ value: JSON.stringify({ outcomes, completed_at: new Date().toISOString() }) }).eq("key", eventKey);
+    const alert = `<b>🛡️ BURKA HARBU SCHOOL</b>\n<b>Group moderation alert</b>\n\n📍 ${escapeHtml(String(message.chat.title ?? message.chat.id))}\n⚠️ ${escapeHtml(reason ?? "Owner requested unmute")}\n\n<b>Actions</b>\n${escapeHtml(outcomes.join("\n"))}\n\n<b>👤 Registration details</b>\n${escapeHtml(details)}\n\n<b>Reviewed message</b>\n${escapeHtml((target.text ?? target.caption ?? "Media without a caption").slice(0, 800))}\nMessage ID: ${target.message_id}\n🕒 ${ethiopiaTime(new Date(target.date * 1000))}`;
+    const saved = await db.from("app_settings").update({ value: JSON.stringify({ group_id: message.chat.id, user_id: target.from.id, alert, outcomes, completed_at: new Date().toISOString(), unmuted }) }).eq("key", eventKey);
     if (saved.error) throw new Error("Cannot save moderation outcome");
+    await ownerAlert(alert, { parse_mode: "HTML", reply_markup: { inline_keyboard: [[...(restricted ? [{ text: "🔓 Unmute User", callback_data: `mod:u:${update.update_id}` }] : []), { text: "🔎 Review", callback_data: `mod:r:${update.update_id}` }]] } });
   } catch (error) {
-    await db.from("app_settings").update({ value: JSON.stringify({ outcomes, failed: true }) }).eq("key", eventKey);
+    // Keep a saved event intact if delivery failed, so existing buttons stay reviewable.
+    if (!(await db.from("app_settings").select("value").eq("key", eventKey).maybeSingle()).data?.value?.startsWith("{")) {
+      await db.from("app_settings").update({ value: JSON.stringify({ outcomes, failed: true }) }).eq("key", eventKey);
+    }
     throw error;
   }
 }

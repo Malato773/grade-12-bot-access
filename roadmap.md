@@ -17,3 +17,4 @@
 - [x] Remove Exam test and Exam device from portal/admin views and Telegram buttons without deleting existing records.
 - [x] Add owner-activated Telegram moderation, restrictions without bans, and private registered-student alerts; 18 tests and signed/unsigned webhook checks passed, new/edited update subscription configured.
 - [ ] Verify moderation in the real Telegram group; requires publishing, the owner adding the bot with deletion/restriction permissions, and sending /moderation_on in a supergroup.
+- [x] Customize moderation with owner-only Unmute/Review buttons, Ethiopia time, available student details, and privacy-safe group notices; 28 tests passed, signed non-owner callbacks safely handled, unsigned callbacks rejected, Telegram callback subscription enabled without changing the published destination or dropping updates. Real owner button use awaits publishing and group activation above.

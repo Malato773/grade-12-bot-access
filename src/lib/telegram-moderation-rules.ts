@@ -17,9 +17,19 @@ export const telegramUpdateSchema = z.object({
   update_id: z.number().int().nonnegative().safe(),
   message: telegramMessageSchema.extend({ reply_to_message: telegramMessageSchema.optional() }).optional(),
   edited_message: telegramMessageSchema.optional(),
+  callback_query: z.object({
+    id: z.string().min(1).max(256),
+    from: z.object({ id: z.number().int().positive().safe() }),
+    data: z.string().max(64).optional(),
+    message: telegramMessageSchema.optional(),
+  }).optional(),
 });
 export type ModerationMessage = z.infer<typeof telegramMessageSchema>;
 export type ModerationUpdate = z.infer<typeof telegramUpdateSchema>;
+
+export function ethiopiaTime(date: Date) {
+  return `${new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Addis_Ababa", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(date)} EAT (UTC+3)`;
+}
 
 export function violationReason(message: ModerationMessage): string | null {
   const text = `${message.text ?? ""} ${message.caption ?? ""}`.normalize("NFKC");

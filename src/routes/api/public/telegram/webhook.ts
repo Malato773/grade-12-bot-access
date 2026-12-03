@@ -21,6 +21,11 @@ export const Route = createFileRoute("/api/public/telegram/webhook")({
         const parsed = telegramUpdateSchema.safeParse(await request.json().catch(() => null));
         if (!parsed.success) return new Response("Invalid update", { status: 400 });
         const update = parsed.data;
+        if (update.callback_query) {
+          const { handleModerationCallback } = await import("@/lib/telegram-moderation.server");
+          await handleModerationCallback(update);
+          return Response.json({ ok: true });
+        }
         const groupMessage = update.message ?? update.edited_message;
         if (groupMessage && ["group", "supergroup"].includes(groupMessage.chat.type)) {
           const { handleGroupModeration } = await import("@/lib/telegram-moderation.server");
