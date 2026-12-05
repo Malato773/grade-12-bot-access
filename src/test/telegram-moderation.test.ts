@@ -1,22 +1,35 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ethiopiaTime, isGroupAdmin, MODERATION_OWNER_ID, MUTED_PERMISSIONS, telegramUpdateSchema, violationReason } from "@/lib/telegram-moderation-rules";
+import { ethiopiaTime, isGroupAdmin, MODERATION_OWNER_ID, MUTED_PERMISSIONS, telegramUpdateSchema, violationReason, duringQuietHours, spamReason } from "@/lib/telegram-moderation-rules";
 
-const state = vi.hoisted(() => ({ settings: new Map<string, string>(), calls: [] as { method: string; body: Record<string, unknown> }[], status: "member", failDelete: false, failMute: false, ownerAdmin: true, botPermission: true }));
+const state = vi.hoisted(() => ({ settings: new Map<string, string>(), calls: [] as { method: string; body: Record<string, unknown> }[], status: "member", failDelete: false, failMute: false, ownerAdmin: true, botPermission: true, students: [] as { full_name: string; grade: string; section: string; stream: string | null; joined_at: string }[] }));
 vi.mock("@/lib/portal.server", () => ({
   getDb: async () => ({ from: (table: string) => {
-    let key = "";
+    const filters = new Map<string, unknown>();
+    let operation = "read";
+    let row: { key?: string; value: string } | null = null;
+    const execute = async () => {
+      const key = String(filters.get("key") ?? row?.key ?? "");
+      if (operation === "insert" && row?.key) {
+        if (state.settings.has(row.key)) return { data: null, error: { code: "23505" } };
+        state.settings.set(row.key, row.value); return { data: [{ key: row.key }], error: null };
+      }
+      if (operation === "update" && row) {
+        if (filters.has("value") && state.settings.get(key) !== filters.get("value")) return { data: [], error: null };
+        state.settings.set(key, row.value); return { data: [{ key }], error: null };
+      }
+      return { data: table === "telegram_users" ? [{ chat_id: 200, username: "student", first_name: "Student" }] : state.students, error: null };
+    };
     const query = {
       select: () => query,
-      eq: (_field: string, value: string) => { key = value; return query; },
+      eq: (field: string, value: unknown) => { filters.set(field, value); return query; },
       ilike: () => query,
-      limit: async () => ({ data: [{ full_name: "Registered Student", grade: "12", section: "B", stream: "Natural", joined_at: "2026-11-01" }], error: null }),
-      maybeSingle: async () => ({ data: table === "telegram_users" ? { username: "student" } : { value: state.settings.get(key) }, error: null }),
-      upsert: async (row: { key: string; value: string }) => { state.settings.set(row.key, row.value); return { error: null }; },
-      insert: async (row: { key: string; value: string }) => {
-        if (state.settings.has(row.key)) return { error: { code: "23505" } };
-        state.settings.set(row.key, row.value); return { error: null };
-      },
-      update: (row: { value: string }) => ({ eq: async (_field: string, value: string) => { state.settings.set(value, row.value); return { error: null }; } }),
+      order: () => query,
+      limit: execute,
+      maybeSingle: async () => ({ data: table === "telegram_users" ? { username: "student" } : { value: state.settings.get(String(filters.get("key"))) }, error: null }),
+      upsert: async (value: { key: string; value: string }) => { state.settings.set(value.key, value.value); return { error: null }; },
+      insert: (value: { key: string; value: string }) => { row = value; operation = "insert"; return query; },
+      update: (value: { value: string }) => { row = value; operation = "update"; return query; },
+      then: (resolve: (value: Awaited<ReturnType<typeof execute>>) => unknown, reject: (error: unknown) => unknown) => execute().then(resolve, reject),
     };
     return query;
   } }),
@@ -27,13 +40,15 @@ vi.mock("@/lib/portal.server", () => ({
     if (method === "getChat") return { ok: true, result: { permissions: { can_send_messages: true, can_send_photos: false } } };
     if (method === "deleteMessage" && state.failDelete) return { ok: false, description: "Missing delete permission" };
     if (method === "restrictChatMember" && state.failMute) return { ok: false, description: "Missing restrict permission" };
-    return { ok: true };
+    return { ok: true, result: method === "sendMessage" ? { message_id: 900 } : undefined };
   },
 }));
-import { handleGroupModeration, handleModerationCallback } from "@/lib/telegram-moderation.server";
+import { handleGroupModeration, handleModerationCallback, handleStudentLookup } from "@/lib/telegram-moderation.server";
+
+import { handleBotMembership, handleGroupFeatures } from "@/lib/telegram-group-features.server";
 
 const message = { message_id: 10, date: 1800000000, chat: { id: -100123, type: "supergroup" as const, title: "School group" }, from: { id: 200, username: "student" }, text: "https://example.com" };
-beforeEach(() => { state.settings.clear(); state.calls.length = 0; state.status = "member"; state.failDelete = false; state.failMute = false; state.ownerAdmin = true; state.botPermission = true; });
+beforeEach(() => { state.settings.clear(); state.calls.length = 0; state.status = "member"; state.failDelete = false; state.failMute = false; state.ownerAdmin = true; state.botPermission = true; state.students = [{ full_name: "Registered Student", grade: "12", section: "B", stream: "Natural", joined_at: "2026-11-01" }]; });
 
 const callback = (action: "u" | "r", id = 40, user = MODERATION_OWNER_ID) => ({ update_id: id, callback_query: { id: `callback-${id}`, from: { id: user }, data: `mod:${action}:3`, message: { ...message, chat: { id: MODERATION_OWNER_ID, type: "private" as const } } } });
 async function prepareEvent() {
@@ -173,5 +188,129 @@ describe("Telegram moderation policy", () => {
     expect(sent[0]?.body["chat_id"]).toBe(MODERATION_OWNER_ID);
     expect(sent[0]?.body["text"]).toContain("Registered name: Registered Student");
     expect(state.calls.some((c) => c.method === "restrictChatMember")).toBe(false);
+  });
+});
+
+describe("Additional school group features", () => {
+  it("shows all ambiguous registered names without selecting an identity or deleting rows", async () => {
+    state.settings.set("telegram_moderation_group:-100123", "enabled");
+    state.students = [
+      { full_name: "Biniyam Tadesse Hailu", grade: "12", section: "B", stream: null, joined_at: "2026-10-16" },
+      { full_name: "Biniyam Tadese Hailu", grade: "12", section: "B", stream: null, joined_at: "2026-10-16" },
+    ];
+    await handleGroupModeration({ update_id: 80, message: { ...message, from: { id: 200, username: "student", first_name: "Biniyam" } } });
+    const alert = state.calls.find((c) => c.method === "sendMessage" && c.body["chat_id"] === MODERATION_OWNER_ID)?.body["text"];
+    expect(alert).toContain("Candidate name: Biniyam Tadesse Hailu");
+    expect(alert).toContain("Candidate name: Biniyam Tadese Hailu");
+    expect(alert).toContain("no record selected");
+    expect(state.students).toHaveLength(2);
+  });
+  it("requires approval in a new group and never sends student records there", async () => {
+    const update = { update_id: 81, my_chat_member: { chat: message.chat, from: { id: 999 }, new_chat_member: { status: "administrator" } } };
+    await handleBotMembership(update); await handleBotMembership(update);
+    const sends = state.calls.filter((c) => c.method === "sendMessage");
+    expect(sends).toHaveLength(2);
+    expect(sends[0]?.body["text"]).toContain("requires approval");
+    expect(sends[0]?.body["text"]).not.toContain("Registered Student");
+    expect(state.settings.get("telegram_moderation_group:-100123")).toBeUndefined();
+    expect(state.calls.some((c) => c.method === "restrictChatMember")).toBe(false);
+  });
+  it("does not lock out an existing approved school group", async () => {
+    state.settings.set("telegram_moderation_group:-100123", "enabled");
+    await handleBotMembership({ update_id: 82, my_chat_member: { chat: message.chat, from: { id: 999 }, new_chat_member: { status: "administrator" } } });
+    expect(state.calls).toHaveLength(0);
+  });
+  it("welcomes new students once and removes the join notice without revealing registration", async () => {
+    state.settings.set("telegram_moderation_group:-100123", "enabled");
+    const update = { update_id: 83, message: { ...message, new_chat_members: [{ id: 400, first_name: "New Student" }] } };
+    await handleGroupFeatures(update); await handleGroupFeatures(update);
+    expect(state.calls.filter((c) => c.method === "deleteMessage")).toHaveLength(1);
+    const welcome = state.calls.find((c) => c.method === "sendMessage");
+    expect(welcome?.body["reply_markup"]).toEqual({ inline_keyboard: [[{ text: "Verify on the school portal", url: "https://bhsss-exam-bridge.lovable.app/" }]] });
+    expect(welcome?.body["text"]).not.toContain("Registered Student");
+  });
+  it("removes leave service notices without restricting members", async () => {
+    state.settings.set("telegram_moderation_group:-100123", "enabled");
+    await handleGroupFeatures({ update_id: 84, message: { ...message, left_chat_member: { id: 400 } } });
+    expect(state.calls.map((c) => c.method)).toEqual(["deleteMessage"]);
+  });
+  it("blocks incoming forwarded posts from ordinary members but not admins", async () => {
+    state.settings.set("telegram_moderation_group:-100123", "enabled");
+    await handleGroupModeration({ update_id: 85, message: { ...message, text: "Forwarded lesson", forward_origin: { type: "channel" } } });
+    expect(state.calls.some((c) => c.method === "deleteMessage")).toBe(true);
+    state.calls.length = 0; state.status = "administrator";
+    await handleGroupModeration({ update_id: 86, message: { ...message, text: "Forwarded lesson", forward_origin: { type: "channel" } } });
+    expect(state.calls.some((c) => c.method === "deleteMessage")).toBe(false);
+  });
+  it("quiet hours cannot be configured by another member", async () => {
+    state.settings.set("telegram_moderation_group:-100123", "enabled");
+    await handleGroupFeatures({ update_id: 87, message: { ...message, text: "/quiet_hours 23:00 06:00" } });
+    expect(state.settings.get("telegram_group_options:-100123")).toBeUndefined();
+  });
+  it("saves owner-selected quiet hours and allows disabling them", async () => {
+    state.settings.set("telegram_moderation_group:-100123", "enabled");
+    await handleGroupFeatures({ update_id: 88, message: { ...message, from: { id: MODERATION_OWNER_ID }, text: "/quiet_hours 23:00 06:00" } });
+    expect(JSON.parse(state.settings.get("telegram_group_options:-100123") ?? "{}").quiet).toEqual([1380, 360]);
+    await handleGroupFeatures({ update_id: 89, message: { ...message, from: { id: MODERATION_OWNER_ID }, text: "/quiet_off" } });
+    expect(JSON.parse(state.settings.get("telegram_group_options:-100123") ?? "{}").quiet).toBeNull();
+  });
+  it("uses Ethiopia time with correct overnight boundaries", () => {
+    expect(duringQuietHours(new Date("2026-12-05T20:00:00Z"), 1380, 360)).toBe(true);
+    expect(duringQuietHours(new Date("2026-12-06T03:00:00Z"), 1380, 360)).toBe(false);
+    expect(duringQuietHours(new Date("2026-12-05T19:59:00Z"), 1380, 360)).toBe(false);
+  });
+  it("flags six posts or three copies in ten seconds, not slower conversation", () => {
+    const msg = { ...message, date: 100, text: "Same text" };
+    expect(spamReason([0, 1, 2].map((id) => ({ id, date: 99, text: "same text" })), msg)).toContain("copy-paste");
+    expect(spamReason([0, 1, 2, 3, 4, 5].map((id) => ({ id, date: 99, text: String(id) })), msg)).toContain("flood");
+    expect(spamReason([0, 1, 2, 3, 4, 5].map((id) => ({ id, date: 90, text: "same text" })), msg)).toBeNull();
+  });
+  it("does not let other members use student lookup", async () => {
+    await handleStudentLookup({ update_id: 90, message: { ...message, text: "/whois @student" } });
+    expect(state.calls).toHaveLength(0);
+  });
+});
+
+
+describe("Group enforcement and cleanup integration", () => {
+  it("temporarily mutes a flood for ten minutes, not forever", async () => {
+    state.settings.set("telegram_moderation_group:-100123", "enabled");
+    for (let i = 0; i < 6; i++) await handleGroupModeration({ update_id: 100 + i, message: { ...message, message_id: 100 + i, date: 100 + i, text: `Lesson ${i}` } });
+    const mute = state.calls.find((c) => c.method === "restrictChatMember");
+    expect(mute?.body["until_date"]).toBeGreaterThan(Math.floor(Date.now() / 1000) + 590);
+    expect(mute?.body["until_date"]).toBeLessThanOrEqual(Math.floor(Date.now() / 1000) + 600);
+  });
+  it("does not double-count a retried ordinary message as spam", async () => {
+    state.settings.set("telegram_moderation_group:-100123", "enabled");
+    for (let i = 0; i < 4; i++) await handleGroupModeration({ update_id: 110, message: { ...message, text: "Hello" } });
+    expect(state.calls.some((c) => c.method === "restrictChatMember")).toBe(false);
+  });
+  it("deletes quiet-hour posts without muting and exempts admins", async () => {
+    vi.useFakeTimers(); vi.setSystemTime(new Date("2026-12-05T20:00:00Z"));
+    try {
+      state.settings.set("telegram_moderation_group:-100123", "enabled");
+      state.settings.set("telegram_group_options:-100123", JSON.stringify({ quiet: [1380, 360], forwards: true }));
+      await handleGroupModeration({ update_id: 111, message: { ...message, text: "Hello" } });
+      expect(state.calls.some((c) => c.method === "deleteMessage")).toBe(true);
+      expect(state.calls.some((c) => c.method === "restrictChatMember")).toBe(false);
+      state.calls.length = 0; state.status = "administrator";
+      await handleGroupModeration({ update_id: 112, message: { ...message, text: "Announcement" } });
+      expect(state.calls.some((c) => c.method === "deleteMessage")).toBe(false);
+    } finally { vi.useRealTimers(); }
+  });
+  it("cleans an expired welcome on the next update", async () => {
+    state.settings.set("telegram_moderation_group:-100123", "enabled");
+    state.settings.set("telegram_group_cleanup:-100123", JSON.stringify([{ id: 900, at: Date.now() - 1 }]));
+    await handleGroupFeatures({ update_id: 113, message: { ...message, text: "Hello" } });
+    expect(state.calls.find((c) => c.method === "deleteMessage")?.body["message_id"]).toBe(900);
+    expect(JSON.parse(state.settings.get("telegram_group_cleanup:-100123") ?? "[]")).toEqual([]);
+  });
+  it("returns owner lookup only privately even when invoked from the group", async () => {
+    state.settings.set("telegram_moderation_group:-100123", "enabled");
+    await handleStudentLookup({ update_id: 114, message: { ...message, from: { id: MODERATION_OWNER_ID }, text: "/whois @student" } });
+    const sends = state.calls.filter((c) => c.method === "sendMessage");
+    expect(sends).toHaveLength(1);
+    expect(sends[0]?.body["chat_id"]).toBe(MODERATION_OWNER_ID);
+    expect(sends[0]?.body["text"]).toContain("Registered name: Registered Student");
   });
 });

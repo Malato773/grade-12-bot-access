@@ -21,6 +21,11 @@ export const Route = createFileRoute("/api/public/telegram/webhook")({
         const parsed = telegramUpdateSchema.safeParse(await request.json().catch(() => null));
         if (!parsed.success) return new Response("Invalid update", { status: 400 });
         const update = parsed.data;
+        if (update.my_chat_member) {
+          const { handleBotMembership } = await import("@/lib/telegram-group-features.server");
+          await handleBotMembership(update);
+          return Response.json({ ok: true });
+        }
         if (update.callback_query) {
           const { handleModerationCallback } = await import("@/lib/telegram-moderation.server");
           await handleModerationCallback(update);
@@ -42,6 +47,11 @@ export const Route = createFileRoute("/api/public/telegram/webhook")({
         await db.from("telegram_users").upsert({ chat_id: chatId, username, first_name: msg.from?.first_name ?? null });
 
         const text: string = (msg.text ?? "").trim();
+        if (/^\/whois(?:@\w+)?(?:\s|$)/.test(text)) {
+          const { handleStudentLookup } = await import("@/lib/telegram-moderation.server");
+          await handleStudentLookup(update);
+          return Response.json({ ok: true });
+        }
         if (!text.startsWith("/start")) {
           await telegramCall("sendMessage", {
             chat_id: chatId,

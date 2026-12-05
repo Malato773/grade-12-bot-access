@@ -1,0 +1,42 @@
+# School group bot controls
+
+Publish the portal update to make the new features available in Telegram. Keep the bot's Delete Messages and Restrict Users permissions enabled.
+
+## Included protections
+
+- New members receive a welcome message and the official Lovable verification link. No registered student details are posted publicly.
+- Join/leave service notices are removed. Welcome messages are queued for removal after two minutes, on the next group update; quiet groups may keep them longer.
+- Non-admin incoming forwards are deleted and the member is muted until the owner unmutes them. Admins are exempt.
+- Six posts within ten seconds or three identical texts within ten seconds trigger a ten-minute mute, never a ban. Edited posts are still checked for links, forwards and explicit text but do not count as extra spam posts.
+- The existing school group has quiet hours set to 23:00–06:00 Ethiopia time (UTC+3). Non-admin posts during this time are deleted without muting solely for quiet hours. Other violations still apply. Admin announcements remain allowed.
+- New groups receive an access-required notice and the owner receives a private request. They remain inactive until the pinned owner joins as an admin and activates them. The bot does not automatically leave, allowing the owner to approve it later.
+- Conflicting registrations show candidate names and grades privately, marked as requiring review. The bot never guesses a student's identity or edits registrations.
+
+## Owner commands
+
+Only the pinned @spaceanduniverse13 Telegram account may use these commands. Group controls additionally require that account to be a live Telegram admin.
+
+| Command | Effect |
+| --- | --- |
+| `/moderation_on` | Approve and activate this supergroup after permission checks |
+| `/moderation_off` | Stop automatic moderation; existing mutes remain |
+| `/whois @username` | Return registration details only to the owner's private bot chat; usable in private or an active approved group |
+| `/quiet_hours 23:00 06:00` | Set this group's quiet hours in Ethiopia time |
+| `/quiet_off` | Disable this group's quiet hours |
+| `/forward_on` | Block incoming forwards by non-admins |
+| `/forward_off` | Allow incoming forwards; other rules remain active |
+| `/group_help` | Send the owner a private controls summary |
+| `/report` as a reply | Delete and mute after the owner reviews a violation |
+| `/unmute` as a reply | Restore the member's current group-default permissions |
+
+Private moderation alerts retain the Unmute and Review buttons. The report distinguishes ten-minute spam mutes from mutes that require owner action.
+
+## Block forwarding out of the group
+
+The bot's incoming-forward filter does not stop people forwarding messages out. The group owner must enable Telegram's own content protection:
+
+**Group Info → Edit → Group Type → Restrict Saving Content** (the label can differ by Telegram app).
+
+This is a Telegram group setting, not a Bot API setting. See [Telegram's published instructions](https://telegram.org/blog/protected-content-delete-by-date-and-more). It is not a guarantee against someone recording the screen with another device.
+
+Uncaptioned adult photos/videos still require owner review; automatic text/link checks do not classify the visual contents of media.

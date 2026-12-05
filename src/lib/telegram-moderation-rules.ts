@@ -8,6 +8,11 @@ export const telegramMessageSchema = z.object({
   chat: z.object({ id: z.number().int().safe(), type: z.enum(["private", "group", "supergroup", "channel"]), title: z.string().max(256).optional() }),
   from: z.object({ id: z.number().int().positive().safe(), is_bot: z.boolean().optional(), username: z.string().max(64).optional(), first_name: z.string().max(256).optional(), last_name: z.string().max(256).optional() }).optional(),
   sender_chat: z.object({ id: z.number().int().safe() }).optional(),
+  message_thread_id: z.number().int().positive().optional(),
+  forward_origin: z.object({ type: z.string() }).optional(),
+  forward_date: z.number().int().optional(),
+  new_chat_members: z.array(z.object({ id: z.number().int().safe(), is_bot: z.boolean().optional(), first_name: z.string().max(256) })).max(100).optional(),
+  left_chat_member: z.object({ id: z.number().int().safe() }).optional(),
   text: z.string().max(4096).optional(),
   caption: z.string().max(4096).optional(),
   entities: z.array(z.object({ type: z.string().max(64) })).max(100).optional(),
@@ -17,6 +22,11 @@ export const telegramUpdateSchema = z.object({
   update_id: z.number().int().nonnegative().safe(),
   message: telegramMessageSchema.extend({ reply_to_message: telegramMessageSchema.optional() }).optional(),
   edited_message: telegramMessageSchema.optional(),
+  my_chat_member: z.object({
+    chat: telegramMessageSchema.shape.chat,
+    from: z.object({ id: z.number().int().safe() }),
+    new_chat_member: z.object({ status: z.string().max(64) }),
+  }).optional(),
   callback_query: z.object({
     id: z.string().min(1).max(256),
     from: z.object({ id: z.number().int().positive().safe() }),
@@ -48,4 +58,17 @@ export const MUTED_PERMISSIONS = {
 };
 export function isGroupAdmin(status: string | undefined) {
   return status === "creator" || status === "administrator";
+}
+
+export function duringQuietHours(date: Date, start: number, end: number) {
+  const minute = ((date.getUTCHours() + 3) % 24) * 60 + date.getUTCMinutes();
+  return start < end ? minute >= start && minute < end : minute >= start || minute < end;
+}
+
+export function spamReason(events: { date: number; id: number; text: string }[], message: ModerationMessage) {
+  const recent = events.filter((e) => e.date <= message.date && e.date > message.date - 10);
+  if (recent.length >= 6) return "Message flood (6 messages within 10 seconds)";
+  const text = (message.text ?? message.caption ?? "").normalize("NFKC").trim().toLowerCase();
+  if (text && recent.filter((e) => e.text === text).length >= 3) return "Repeated copy-paste spam (3 copies within 10 seconds)";
+  return null;
 }

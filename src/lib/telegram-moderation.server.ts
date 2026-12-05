@@ -1,5 +1,6 @@
 import { getDb, telegramCall } from "./portal.server";
 import { z } from "zod";
+import { additionalViolation, handleGroupFeatures } from "./telegram-group-features.server";
 import { ethiopiaTime, isGroupAdmin, MODERATION_OWNER_ID, MUTED_PERMISSIONS, violationReason, type ModerationMessage, type ModerationUpdate } from "./telegram-moderation-rules";
 
 async function ownerAlert(text: string, extras: Record<string, unknown> = {}) {
@@ -71,21 +72,22 @@ export async function handleModerationCallback(update: ModerationUpdate) {
   await answer(result.ok ? "Member unmuted. Group-default permissions restored." : "Unmute failed; the member remains restricted.");
 }
 
-async function registeredDetails(message: ModerationMessage) {
+export async function registeredDetails(message: ModerationMessage) {
   const sender = message.from;
   if (!sender) return "Registration: Unknown sender";
   const db = await getDb();
   // The current update must agree with the private bot identity before joining school records.
   const { data: known, error: identityError } = await db.from("telegram_users").select("username").eq("chat_id", sender.id).maybeSingle();
   if (identityError) throw new Error("Cannot check sender identity");
-  const header = `Telegram: ${sender.username ? `@${sender.username}` : "No username"}\nUser ID: ${sender.id}`;
+  const header = `Telegram display name: ${[sender.first_name, sender.last_name].filter(Boolean).join(" ") || "Not provided"}\nTelegram: ${sender.username ? `@${sender.username}` : "No username"}\nUser ID: ${sender.id}`;
   if (!known?.username || known.username.toLowerCase() !== sender.username?.toLowerCase()) return `${header}\nRegistration: Not matched to a private bot registration`;
   const handle = `@${known.username}`.replace(/[\\%_]/g, "\\$&");
-  const { data: students, error } = await db.from("student_joins").select("full_name,grade,section,stream,joined_at").ilike("telegram_handle", handle).limit(2);
+  const { data: students, error } = await db.from("student_joins").select("full_name,grade,section,stream,joined_at").ilike("telegram_handle", handle).order("joined_at", { ascending: false }).limit(10);
   if (error) throw new Error("Cannot check student registration");
   const student = students?.length === 1 ? students[0] : null;
   if (student) return `${header}\nRegistered name: ${student.full_name}\nGrade: ${student.grade ?? "Not recorded"}\nSection: ${student.section ?? "Not recorded"}\nStream: ${student.stream ?? "Not recorded"}\nRegistered: ${student.joined_at ? ethiopiaTime(new Date(student.joined_at)) : "Not recorded"}`;
-  return `${header}\nRegistration: ${students?.length ? "Multiple matches; manual review required" : "No matching student registration"}`;
+  if (students?.length) return `${header}\nRegistration: Multiple matching records; identity needs review (no record selected)\n${students.map((s) => `Candidate name: ${s.full_name} | Grade: ${s.grade ?? "Not recorded"} | Section: ${s.section ?? "Not recorded"}`).join("\n")}\n${students.length === 10 ? "More matches may exist. Review in the portal." : ""}`;
+  return `${header}\nRegistration: No matching student registration`;
 }
 
 export async function handleGroupModeration(update: ModerationUpdate) {
@@ -94,6 +96,7 @@ export async function handleGroupModeration(update: ModerationUpdate) {
   const db = await getDb();
   const groupKey = `telegram_moderation_group:${message.chat.id}`;
   const command = (message.text ?? "").trim().split(/\s/)[0]?.split("@")[0];
+  if (command === "/whois") { await handleStudentLookup(update); return; }
   const isCommand = ["/moderation_on", "/moderation_off", "/report", "/unmute"].includes(command ?? "");
   if (isCommand) {
     // No commands from other group members, bots, or anonymous admins.
@@ -110,6 +113,8 @@ export async function handleGroupModeration(update: ModerationUpdate) {
       }
       const { error } = await db.from("app_settings").upsert({ key: groupKey, value: "enabled" });
       if (error) throw new Error("Cannot activate moderation");
+      const approved = await db.from("app_settings").upsert({ key: `telegram_moderation_approved:${message.chat.id}`, value: "yes" });
+      if (approved.error) throw new Error("Cannot save group approval");
       await ownerAlert(`Moderation enabled in ${message.chat.title ?? message.chat.id}. Non-admin links and explicit adult text are deleted and muted until you unmute them. Uncaptioned photos/videos are not automatically classified; reply /report to remove and mute after reviewing. Reply /unmute to restore a member's group-default permissions. /moderation_off stops automatic checks.`);
       return;
     }
@@ -123,17 +128,20 @@ export async function handleGroupModeration(update: ModerationUpdate) {
   const { data: setting, error } = await db.from("app_settings").select("value").eq("key", groupKey).maybeSingle();
   if (error) throw new Error("Cannot check moderation activation");
   if (setting?.value !== "enabled") return;
+  if (!isCommand && await handleGroupFeatures(update)) return;
   const target = isCommand && update.message?.reply_to_message ? update.message.reply_to_message : message;
   if (isCommand && target === message) {
     await ownerAlert("Reply to the member's message with /report or /unmute.");
     return;
   }
   if (!target.from || target.from.is_bot || target.sender_chat || target.from.id === MODERATION_OWNER_ID) return;
-  const reason = command === "/report" ? "Reviewed and reported by group owner" : violationReason(target);
-  if (!reason && command !== "/unmute") return;
+  let reason = command === "/report" ? "Reviewed and reported by group owner" : violationReason(target);
   const member = await telegramCall("getChatMember", { chat_id: message.chat.id, user_id: target.from.id });
   // Fail closed: never punish a member when their admin status cannot be checked.
   if (!member.ok || isGroupAdmin(member.result?.status)) return;
+  const extra = !reason && command !== "/unmute" ? await additionalViolation(target, !!update.edited_message) : null;
+  reason ??= extra?.reason ?? null;
+  if (!reason && command !== "/unmute") return;
   // Persistent claim prevents Telegram retries from repeating enforcement and alerts.
   const eventKey = `telegram_moderation_update:${update.update_id}`;
   const claim = await db.from("app_settings").insert({ key: eventKey, value: "processing" });
@@ -149,10 +157,13 @@ export async function handleGroupModeration(update: ModerationUpdate) {
       const restored = await telegramCall("restrictChatMember", { chat_id: message.chat.id, user_id: target.from.id, permissions: chat.result.permissions, use_independent_chat_permissions: true });
       unmuted = restored.ok;
       outcomes.push(restored.ok ? "Member unmuted (group defaults restored)" : `Unmute failed: ${restored.description ?? "Telegram error"}`);
+    } else if (extra?.quiet) {
+      const deleted = await telegramCall("deleteMessage", { chat_id: message.chat.id, message_id: target.message_id });
+      outcomes.push(deleted.ok ? "Quiet-hours message deletion: successful (member not muted)" : "Quiet-hours message deletion: failed");
     } else {
       for (const [method, body, label] of [
         ["deleteMessage", { chat_id: message.chat.id, message_id: target.message_id }, "Message deletion"],
-        ["restrictChatMember", { chat_id: message.chat.id, user_id: target.from.id, permissions: MUTED_PERMISSIONS, use_independent_chat_permissions: true, until_date: 0 }, "Posting restriction (no ban)"],
+        ["restrictChatMember", { chat_id: message.chat.id, user_id: target.from.id, permissions: MUTED_PERMISSIONS, use_independent_chat_permissions: true, until_date: extra?.temporary ? Math.floor(Date.now() / 1000) + 600 : 0 }, extra?.temporary ? "Posting restriction (10 minutes, no ban)" : "Posting restriction (until owner unmute, no ban)"],
       ] as const) {
         try {
           const result = await telegramCall(method, body);
@@ -180,4 +191,25 @@ export async function handleGroupModeration(update: ModerationUpdate) {
     }
     throw error;
   }
+}
+/** Owner-only lookup always replies privately, even when invoked in a group. */
+export async function handleStudentLookup(update: ModerationUpdate) {
+  const message = update.message;
+  if (!message || message.from?.id !== MODERATION_OWNER_ID || message.sender_chat) return;
+  if (message.chat.type !== "private") {
+    const role = await telegramCall("getChatMember", { chat_id: message.chat.id, user_id: MODERATION_OWNER_ID });
+    const db = await getDb();
+    const { data } = await db.from("app_settings").select("value").eq("key", `telegram_moderation_group:${message.chat.id}`).maybeSingle();
+    if (!role.ok || !isGroupAdmin(role.result?.status) || data?.value !== "enabled") return;
+  } else if (message.chat.id !== MODERATION_OWNER_ID) return;
+  const match = /^\/whois(?:@\w+)?\s+@?([a-zA-Z0-9_]{5,32})$/.exec((message.text ?? "").trim());
+  if (!match?.[1]) { await ownerAlert("Use /whois @username. Student information is returned only in your private bot chat."); return; }
+  const db = await getDb();
+  const handle = match[1].replace(/[\\%_]/g, "\\$&");
+  const { data, error } = await db.from("telegram_users").select("chat_id,username,first_name").ilike("username", handle).limit(2);
+  if (error) throw new Error("Cannot look up bot identity");
+  if (data?.length !== 1 || !data[0]?.username) { await ownerAlert("No unique private bot identity found. Ask the member to send /start to the bot; no student record was guessed."); return; }
+  const known = data[0];
+  const details = await registeredDetails({ ...message, from: { id: Number(known.chat_id), ...(known.username ? { username: known.username } : {}), ...(known.first_name ? { first_name: known.first_name } : {}) } });
+  await ownerAlert(details.slice(0, 4000));
 }

@@ -18,3 +18,7 @@
 - [x] Add owner-activated Telegram moderation, restrictions without bans, and private registered-student alerts; 18 tests and signed/unsigned webhook checks passed, new/edited update subscription configured.
 - [ ] Verify moderation in the real Telegram group; requires publishing, the owner adding the bot with deletion/restriction permissions, and sending /moderation_on in a supergroup.
 - [x] Customize moderation with owner-only Unmute/Review buttons, Ethiopia time, available student details, and privacy-safe group notices; 28 tests passed, signed non-owner callbacks safely handled, unsigned callbacks rejected, Telegram callback subscription enabled without changing the published destination or dropping updates. Real owner button use awaits publishing and group activation above.
+- [x] Add Telegram welcome/cleanup, private lookup, safe candidate names, spam/quiet controls, group approval and incoming-forward controls; preserve all student records. All 72 tests passed and signed/unsigned webhook checks passed; new-group subscription configured.
+- [x] Save the owner's school group quiet hours to 23:00–06:00 Ethiopia time; stored setting read back successfully.
+- [ ] Publish the expanded Telegram group features; requires publishing the updated portal.
+- [ ] Enable Telegram's Restrict Saving Content setting for forwarding out; requires the group owner to change Group Info → Group Type.
