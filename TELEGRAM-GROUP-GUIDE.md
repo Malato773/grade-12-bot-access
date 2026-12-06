@@ -14,6 +14,21 @@ Publish the portal update to make the new features available in Telegram. Keep t
 
 ## Owner commands
 
+## Verified student join requests
+
+The new handler is ready but requires publishing and enabling Telegram's `chat_join_request` subscription before automatic approval starts. Preserve the published webhook URL and its secret, and retain existing allowed update types when adding this subscription. Never drop pending updates.
+
+- Applies only to the Burka Harbu school supergroup, not other groups that have been approved for moderation.
+- The bot needs **Invite Users** and **Manage Tags** permissions. The pinned owner must remain a group administrator, and moderation must remain enabled.
+- New invite-link join requests are approved only when the applicant's Telegram user ID and current username match their private bot identity, with exactly one complete student registration.
+- Approved members receive a real Telegram member tag such as **Student 12**, using their stored numeric grade. Their registered name and other school details are not posted in the group.
+- Unregistered applicants, mismatched identities, duplicate registrations, or missing grades stay pending for manual review; they are not declined or banned.
+- The owner receives a private status message. Approval and tagging outcomes are retained separately; a tagging failure does not undo successful approval.
+- Tracking covers newly delivered requests, not Telegram's existing pending backlog. Students who joined earlier are not automatically retagged.
+- Telegram needs an invite link with administrator approval enabled for a join-request event; ordinary direct joins follow the existing welcome flow.
+
+## Owner commands
+
 Only the pinned @spaceanduniverse13 Telegram account may use these commands. Group controls additionally require that account to be a live Telegram admin.
 
 | Command | Effect |

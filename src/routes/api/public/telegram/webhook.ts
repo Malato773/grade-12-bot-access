@@ -21,6 +21,11 @@ export const Route = createFileRoute("/api/public/telegram/webhook")({
         const parsed = telegramUpdateSchema.safeParse(await request.json().catch(() => null));
         if (!parsed.success) return new Response("Invalid update", { status: 400 });
         const update = parsed.data;
+        if (update.chat_join_request) {
+          const { handleStudentJoinRequest } = await import("@/lib/telegram-join-requests.server");
+          await handleStudentJoinRequest(update);
+          return Response.json({ ok: true });
+        }
         if (update.my_chat_member) {
           const { handleBotMembership } = await import("@/lib/telegram-group-features.server");
           await handleBotMembership(update);

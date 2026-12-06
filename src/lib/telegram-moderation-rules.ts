@@ -20,6 +20,12 @@ export const telegramMessageSchema = z.object({
 });
 export const telegramUpdateSchema = z.object({
   update_id: z.number().int().nonnegative().safe(),
+  chat_join_request: z.object({
+    chat: telegramMessageSchema.shape.chat,
+    from: z.object({ id: z.number().int().positive().safe(), is_bot: z.boolean().optional(), username: z.string().max(64).optional(), first_name: z.string().max(256), last_name: z.string().max(256).optional() }),
+    user_chat_id: z.number().int().positive().safe(),
+    date: z.number().int().nonnegative(),
+  }).optional(),
   message: telegramMessageSchema.extend({ reply_to_message: telegramMessageSchema.optional() }).optional(),
   edited_message: telegramMessageSchema.optional(),
   my_chat_member: z.object({

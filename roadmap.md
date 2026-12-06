@@ -22,3 +22,5 @@
 - [x] Save the owner's school group quiet hours to 23:00–06:00 Ethiopia time; stored setting read back successfully.
 - [ ] Publish the expanded Telegram group features; requires publishing the updated portal.
 - [ ] Enable Telegram's Restrict Saving Content setting for forwarding out; requires the group owner to change Group Info → Group Type.
+- [x] Add school-only verified join approvals, durable request tracking, native student-grade tags, and safety tests; all 86 tests passed and live bot Invite Users/Manage Tags permissions confirmed.
+- [ ] Enable join-request delivery after publishing; requires the updated webhook to be live.

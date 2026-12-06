@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ethiopiaTime, isGroupAdmin, MODERATION_OWNER_ID, MUTED_PERMISSIONS, telegramUpdateSchema, violationReason, duringQuietHours, spamReason } from "@/lib/telegram-moderation-rules";
 
-const state = vi.hoisted(() => ({ settings: new Map<string, string>(), calls: [] as { method: string; body: Record<string, unknown> }[], status: "member", failDelete: false, failMute: false, ownerAdmin: true, botPermission: true, students: [] as { full_name: string; grade: string; section: string; stream: string | null; joined_at: string }[] }));
+const state = vi.hoisted(() => ({ settings: new Map<string, string>(), calls: [] as { method: string; body: Record<string, unknown> }[], status: "member", failDelete: false, failMute: false, ownerAdmin: true, botPermission: true, invitePermission: true, tagPermission: true, failApprove: false, failTag: false, failAlert: false, identity: "student", students: [] as { full_name: string; grade: string; section: string; stream: string | null; joined_at: string }[] }));
 vi.mock("@/lib/portal.server", () => ({
   getDb: async () => ({ from: (table: string) => {
     const filters = new Map<string, unknown>();
@@ -25,7 +25,7 @@ vi.mock("@/lib/portal.server", () => ({
       ilike: () => query,
       order: () => query,
       limit: execute,
-      maybeSingle: async () => ({ data: table === "telegram_users" ? { username: "student" } : { value: state.settings.get(String(filters.get("key"))) }, error: null }),
+      maybeSingle: async () => ({ data: table === "telegram_users" ? { username: state.identity } : state.settings.has(String(filters.get("key"))) ? { value: state.settings.get(String(filters.get("key"))) } : null, error: null }),
       upsert: async (value: { key: string; value: string }) => { state.settings.set(value.key, value.value); return { error: null }; },
       insert: (value: { key: string; value: string }) => { row = value; operation = "insert"; return query; },
       update: (value: { value: string }) => { row = value; operation = "update"; return query; },
@@ -35,7 +35,10 @@ vi.mock("@/lib/portal.server", () => ({
   } }),
   telegramCall: async (method: string, body: Record<string, unknown>) => {
     state.calls.push({ method, body });
-    if (method === "getChatMember") return { ok: true, result: { status: body["user_id"] === MODERATION_OWNER_ID ? (state.ownerAdmin ? "administrator" : "member") : body["user_id"] === 100 ? "administrator" : state.status, can_delete_messages: true, can_restrict_members: state.botPermission } };
+    if (method === "getChatMember") return { ok: true, result: { status: body["user_id"] === MODERATION_OWNER_ID ? (state.ownerAdmin ? "administrator" : "member") : body["user_id"] === 100 ? "administrator" : state.status, can_delete_messages: true, can_restrict_members: state.botPermission, can_invite_users: state.invitePermission, can_manage_tags: state.tagPermission } };
+    if (method === "approveChatJoinRequest" && state.failApprove) return { ok: false, description: "Request unavailable" };
+    if (method === "setChatMemberTag" && state.failTag) return { ok: false, description: "Tag permission missing" };
+    if (method === "sendMessage" && state.failAlert) return { ok: false, description: "Alert failed" };
     if (method === "getMe") return { ok: true, result: { id: 100 } };
     if (method === "getChat") return { ok: true, result: { permissions: { can_send_messages: true, can_send_photos: false } } };
     if (method === "deleteMessage" && state.failDelete) return { ok: false, description: "Missing delete permission" };
@@ -48,7 +51,7 @@ import { handleGroupModeration, handleModerationCallback, handleStudentLookup } 
 import { handleBotMembership, handleGroupFeatures } from "@/lib/telegram-group-features.server";
 
 const message = { message_id: 10, date: 1800000000, chat: { id: -100123, type: "supergroup" as const, title: "School group" }, from: { id: 200, username: "student" }, text: "https://example.com" };
-beforeEach(() => { state.settings.clear(); state.calls.length = 0; state.status = "member"; state.failDelete = false; state.failMute = false; state.ownerAdmin = true; state.botPermission = true; state.students = [{ full_name: "Registered Student", grade: "12", section: "B", stream: "Natural", joined_at: "2026-11-01" }]; });
+beforeEach(() => { state.settings.clear(); state.calls.length = 0; state.status = "member"; state.failDelete = false; state.failMute = false; state.ownerAdmin = true; state.botPermission = true; state.invitePermission = true; state.tagPermission = true; state.failApprove = false; state.failTag = false; state.failAlert = false; state.identity = "student"; state.students = [{ full_name: "Registered Student", grade: "12", section: "B", stream: "Natural", joined_at: "2026-11-01" }]; });
 
 const callback = (action: "u" | "r", id = 40, user = MODERATION_OWNER_ID) => ({ update_id: id, callback_query: { id: `callback-${id}`, from: { id: user }, data: `mod:${action}:3`, message: { ...message, chat: { id: MODERATION_OWNER_ID, type: "private" as const } } } });
 async function prepareEvent() {
@@ -312,5 +315,100 @@ describe("Group enforcement and cleanup integration", () => {
     expect(sends).toHaveLength(1);
     expect(sends[0]?.body["chat_id"]).toBe(MODERATION_OWNER_ID);
     expect(sends[0]?.body["text"]).toContain("Registered name: Registered Student");
+  });
+});
+
+
+import { handleStudentJoinRequest, SCHOOL_JOIN_GROUP_ID } from "@/lib/telegram-join-requests.server";
+const joinRequest = () => ({ update_id: 500, chat_join_request: { chat: { id: SCHOOL_JOIN_GROUP_ID, type: "supergroup" as const, title: "School group" }, from: { id: 200, username: "student", first_name: "Student" }, user_chat_id: 200, date: 1796500000 } });
+const approved = () => state.calls.filter((c) => c.method === "approveChatJoinRequest");
+describe("Verified school join requests", () => {
+  beforeEach(() => { state.settings.set(`telegram_moderation_group:${SCHOOL_JOIN_GROUP_ID}`, "enabled"); });
+  it("approves a uniquely registered Telegram identity and sets Student 12", async () => {
+    await handleStudentJoinRequest(joinRequest());
+    expect(approved()).toEqual([{ method: "approveChatJoinRequest", body: { chat_id: SCHOOL_JOIN_GROUP_ID, user_id: 200 } }]);
+    expect(state.calls.find((c) => c.method === "setChatMemberTag")?.body).toEqual({ chat_id: SCHOOL_JOIN_GROUP_ID, user_id: 200, tag: "Student 12" });
+    expect(state.calls.filter((c) => c.method === "sendMessage").every((c) => c.body["chat_id"] === MODERATION_OWNER_ID)).toBe(true);
+  });
+  it("does not approve or tag duplicate registrations", async () => {
+    state.students.push({ ...state.students[0]!, full_name: "Another student" });
+    await handleStudentJoinRequest(joinRequest());
+    expect(approved()).toHaveLength(0);
+    expect(state.calls.some((c) => c.method === "setChatMemberTag")).toBe(false);
+    expect(JSON.parse(state.settings.get("telegram_student_join:500")!).status).toBe("pending");
+  });
+  it("leaves unregistered applicants pending without declining", async () => {
+    state.students = [];
+    await handleStudentJoinRequest(joinRequest());
+    expect(approved()).toHaveLength(0);
+    expect(state.calls.some((c) => c.method === "declineChatJoinRequest")).toBe(false);
+    expect(JSON.parse(state.settings.get("telegram_student_join:500")!).status).toBe("pending");
+  });
+  it("rejects mismatched or missing private bot identities", async () => {
+    state.identity = "someone_else";
+    await handleStudentJoinRequest(joinRequest());
+    expect(approved()).toHaveLength(0);
+  });
+  it("does not grant school access to other owner-approved groups", async () => {
+    const update = joinRequest(); update.chat_join_request.chat.id = -1006095674149;
+    state.settings.set("telegram_moderation_group:-1006095674149", "enabled");
+    await handleStudentJoinRequest(update);
+    expect(state.calls).toHaveLength(0);
+  });
+  it("requires active moderation and live owner authority", async () => {
+    state.ownerAdmin = false;
+    await handleStudentJoinRequest(joinRequest());
+    expect(approved()).toHaveLength(0);
+    state.ownerAdmin = true; state.settings.clear();
+    await handleStudentJoinRequest(joinRequest());
+    expect(approved()).toHaveLength(0);
+  });
+  it("requires Telegram invite permission", async () => {
+    state.invitePermission = false;
+    await handleStudentJoinRequest(joinRequest());
+    expect(approved()).toHaveLength(0);
+  });
+  it("does not repeat approval or notifications for retried updates", async () => {
+    await handleStudentJoinRequest(joinRequest());
+    await handleStudentJoinRequest(joinRequest());
+    expect(approved()).toHaveLength(1);
+    expect(state.calls.filter((c) => c.method === "sendMessage")).toHaveLength(1);
+  });
+  it("reports missing tag permissions without undoing student approval", async () => {
+    state.tagPermission = false;
+    await handleStudentJoinRequest(joinRequest());
+    expect(approved()).toHaveLength(1);
+    expect(state.calls.some((c) => c.method === "setChatMemberTag")).toBe(false);
+    expect(JSON.parse(state.settings.get("telegram_student_join:500")!).tag_result).toContain("Manage Tags");
+  });
+  it("does not tag someone whose approval failed", async () => {
+    state.failApprove = true;
+    await handleStudentJoinRequest(joinRequest());
+    expect(state.calls.some((c) => c.method === "setChatMemberTag")).toBe(false);
+    expect(JSON.parse(state.settings.get("telegram_student_join:500")!).status).toBe("approval_failed");
+  });
+  it("preserves approval when owner notification fails then retries notification only", async () => {
+    state.failAlert = true;
+    await expect(handleStudentJoinRequest(joinRequest())).rejects.toThrow("owner alert failed");
+    state.failAlert = false;
+    await handleStudentJoinRequest(joinRequest());
+    expect(approved()).toHaveLength(1);
+    expect(state.calls.filter((c) => c.method === "setChatMemberTag")).toHaveLength(1);
+    expect(JSON.parse(state.settings.get("telegram_student_join:500")!).notified).toBe(true);
+  });
+  it("reports a failed Telegram tag without claiming success", async () => {
+    state.failTag = true;
+    await handleStudentJoinRequest(joinRequest());
+    expect(JSON.parse(state.settings.get("telegram_student_join:500")!).tag_result).toContain("Tag failed");
+  });
+  it("does not invent a grade for an incomplete registration", async () => {
+    state.students[0]!.grade = "unknown";
+    await handleStudentJoinRequest(joinRequest());
+    expect(approved()).toHaveLength(0);
+  });
+  it("validates join requests and rejects unsafe identifiers", () => {
+    expect(telegramUpdateSchema.safeParse(joinRequest()).success).toBe(true);
+    const update = joinRequest(); update.chat_join_request.from.id = -1;
+    expect(telegramUpdateSchema.safeParse(update).success).toBe(false);
   });
 });
