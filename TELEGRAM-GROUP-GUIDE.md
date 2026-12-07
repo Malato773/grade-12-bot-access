@@ -14,7 +14,7 @@ Publish the portal update to make the new features available in Telegram. Keep t
 
 ## Verified student join requests
 
-The new handler is ready but requires publishing and enabling Telegram's `chat_join_request` subscription before automatic approval starts. Preserve the published webhook URL and its secret, and retain existing allowed update types when adding this subscription. Never drop pending updates.
+The school join-request handler is published, and Telegram's `chat_join_request` subscription is enabled. The published webhook URL, secret and existing allowed update types have been preserved without dropping pending updates. A genuine student join request still needs to verify approval and visible tagging end to end.
 
 - Applies only to the Burka Harbu school supergroup, not other groups that have been approved for moderation.
 - The bot needs **Invite Users** and **Manage Tags** permissions. The pinned owner must remain a group administrator, and moderation must remain enabled.

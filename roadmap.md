@@ -20,7 +20,8 @@
 - [x] Customize moderation with owner-only Unmute/Review buttons, Ethiopia time, available student details, and privacy-safe group notices; 28 tests passed, signed non-owner callbacks safely handled, unsigned callbacks rejected, Telegram callback subscription enabled without changing the published destination or dropping updates. Real owner button use awaits publishing and group activation above.
 - [x] Add Telegram welcome/cleanup, private lookup, safe candidate names, spam/quiet controls, group approval and incoming-forward controls; preserve all student records. All 72 tests passed and signed/unsigned webhook checks passed; new-group subscription configured.
 - [x] Save the owner's school group quiet hours to 23:00–06:00 Ethiopia time; stored setting read back successfully.
-- [ ] Publish the expanded Telegram group features; requires publishing the updated portal.
+- [x] Publish the expanded Telegram group features; published version confirmed and update republishing requested.
 - [ ] Enable Telegram's Restrict Saving Content setting for forwarding out; requires the group owner to change Group Info → Group Type.
 - [x] Add school-only verified join approvals, durable request tracking, native student-grade tags, and safety tests; all 86 tests passed and live bot Invite Users/Manage Tags permissions confirmed.
-- [ ] Publish and enable join-request delivery; approved by the owner, activate only after the updated webhook is live.
+- [x] Publish and enable join-request delivery; signed/unsigned published webhook checks passed, chat_join_request subscription confirmed with no backlog, existing update types preserved.
+- [ ] Verify a genuine student join request and visible Student grade tag; requires a registered student to request access using an approval-required invite link.
