@@ -1,7 +1,7 @@
 import { getDb, telegramCall } from "./portal.server";
 import { z } from "zod";
 import { additionalViolation, handleGroupFeatures } from "./telegram-group-features.server";
-import { ethiopiaTime, isGroupAdmin, MODERATION_OWNER_ID, MUTED_PERMISSIONS, violationReason, type ModerationMessage, type ModerationUpdate } from "./telegram-moderation-rules";
+import { ethiopiaTime, isGroupAdmin, MODERATION_OWNER_ID, TRUSTED_SCHOOL_ADMIN_ID, MUTED_PERMISSIONS, violationReason, type ModerationMessage, type ModerationUpdate } from "./telegram-moderation-rules";
 
 async function ownerAlert(text: string, extras: Record<string, unknown> = {}) {
   const result = await telegramCall("sendMessage", { ...extras, chat_id: MODERATION_OWNER_ID, text, link_preview_options: { is_disabled: true } });
@@ -134,7 +134,7 @@ export async function handleGroupModeration(update: ModerationUpdate) {
     await ownerAlert("Reply to the member's message with /report or /unmute.");
     return;
   }
-  if (!target.from || target.from.is_bot || target.sender_chat || target.from.id === MODERATION_OWNER_ID) return;
+  if (!target.from || target.from.is_bot || target.sender_chat || target.from.id === MODERATION_OWNER_ID || target.from.id === TRUSTED_SCHOOL_ADMIN_ID) return;
   let reason = command === "/report" ? "Reviewed and reported by group owner" : violationReason(target);
   const member = await telegramCall("getChatMember", { chat_id: message.chat.id, user_id: target.from.id });
   // Fail closed: never punish a member when their admin status cannot be checked.

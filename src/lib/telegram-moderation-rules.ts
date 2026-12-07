@@ -2,6 +2,8 @@ import { z } from "zod";
 
 // Pin the owner's already-registered Telegram identity, not a transferable username.
 export const MODERATION_OWNER_ID = 7960720502;
+// Recorded private bot identity of bhsss_admin; usernames can be reassigned.
+export const TRUSTED_SCHOOL_ADMIN_ID = 8604302925;
 export const telegramMessageSchema = z.object({
   message_id: z.number().int().positive(),
   date: z.number().int().nonnegative(),
@@ -15,6 +17,8 @@ export const telegramMessageSchema = z.object({
   left_chat_member: z.object({ id: z.number().int().safe() }).optional(),
   text: z.string().max(4096).optional(),
   caption: z.string().max(4096).optional(),
+  photo: z.array(z.object({ file_id: z.string().min(1).max(512), width: z.number(), height: z.number() })).max(20).optional(),
+  document: z.object({ file_id: z.string().min(1).max(512) }).optional(),
   entities: z.array(z.object({ type: z.string().max(64) })).max(100).optional(),
   caption_entities: z.array(z.object({ type: z.string().max(64) })).max(100).optional(),
 });

@@ -25,3 +25,7 @@
 - [x] Add school-only verified join approvals, durable request tracking, native student-grade tags, and safety tests; all 86 tests passed and live bot Invite Users/Manage Tags permissions confirmed.
 - [x] Publish and enable join-request delivery; signed/unsigned published webhook checks passed, chat_join_request subscription confirmed with no backlog, existing update types preserved.
 - [ ] Verify a genuine student join request and visible Student grade tag; requires a registered student to request access using an approval-required invite link.
+- [ ] Add durable 45-second temporary-notice cleanup and enable minute schedule after publishing.
+- [ ] Exempt the verified bhsss_admin account without trusting username impersonation.
+- [ ] Add secret-managed owner console, logout, drafts, previews, polishing, and explicit school-group posting.
+- [ ] Test the new rules and publish the Telegram update; real owner composer use requires Telegram confirmation.

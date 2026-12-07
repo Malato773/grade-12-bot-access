@@ -54,10 +54,10 @@ export async function getSettings() {
   };
 }
 
-export async function telegramCall(method: string, body: Record<string, unknown> = {}) {
+export async function telegramCall(method: string, body: Record<string, unknown> = {}, options: { permanent?: boolean } = {}) {
   const token = process.env["TELEGRAM_BOT_TOKEN"];
   if (!token) throw new Error("Telegram bot is not configured");
-  const delivery = method === "sendMessage" ? await beginDelivery(body) : null;
+  const delivery = ["sendMessage", "sendPhoto", "sendDocument"].includes(method) ? await beginDelivery(body) : null;
   try {
     const res = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
       method: "POST",
@@ -71,6 +71,10 @@ export async function telegramCall(method: string, body: Record<string, unknown>
       error_message: result.ok ? null : result.description ?? "Telegram delivery failed",
       telegram_message_id: result.ok ? result.result?.message_id ?? null : null,
     });
+    if (result.ok && result.result?.message_id && Number(body["chat_id"]) < 0 && !options.permanent && ["sendMessage", "sendPhoto", "sendDocument"].includes(method)) {
+      const { queueTemporaryNotice } = await import("./telegram-cleanup.server");
+      await queueTemporaryNotice(Number(body["chat_id"]), Number(result.result.message_id));
+    }
     return result;
   } catch {
     if (delivery) await finishDelivery(delivery, { status: "failed", error_message: "Telegram could not be reached" });
@@ -80,8 +84,8 @@ export async function telegramCall(method: string, body: Record<string, unknown>
 
 async function beginDelivery(body: Record<string, unknown>, recipient?: { handle: string }) {
   const db = await getDb();
-  const message = typeof body["text"] === "string" ? body["text"] : "";
-  const key = createHash("sha256").update(JSON.stringify([message, body["reply_markup"] ?? null])).digest("hex");
+  const message = typeof body["text"] === "string" ? body["text"] : typeof body["caption"] === "string" ? body["caption"] : "[Media]";
+  const key = createHash("sha256").update(JSON.stringify([message, body["photo"] ?? body["document"] ?? null, body["reply_markup"] ?? null])).digest("hex");
   const { data: notification, error } = await db.from("bot_notifications").upsert({
     content_key: key, message, last_sent_at: new Date().toISOString(),
   }, { onConflict: "content_key" }).select("id").single();

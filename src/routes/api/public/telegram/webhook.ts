@@ -32,6 +32,11 @@ export const Route = createFileRoute("/api/public/telegram/webhook")({
           return Response.json({ ok: true });
         }
         if (update.callback_query) {
+          if (update.callback_query.data?.startsWith("compose:")) {
+            const { handleOwnerComposer } = await import("@/lib/telegram-composer.server");
+            await handleOwnerComposer(update);
+            return Response.json({ ok: true });
+          }
           const { handleModerationCallback } = await import("@/lib/telegram-moderation.server");
           await handleModerationCallback(update);
           return Response.json({ ok: true });
@@ -42,8 +47,10 @@ export const Route = createFileRoute("/api/public/telegram/webhook")({
           await handleGroupModeration(update);
           return Response.json({ ok: true });
         }
-        const msg = update.message;
+        const msg = update.message ?? update.edited_message;
         if (!msg?.chat?.id || msg.chat.type !== "private") return Response.json({ ok: true });
+        const { handleOwnerComposer } = await import("@/lib/telegram-composer.server");
+        if (await handleOwnerComposer(update)) return Response.json({ ok: true });
 
         const { getDb, telegramCall } = await import("@/lib/portal.server");
         const db = await getDb();
