@@ -12,8 +12,6 @@ Publish the portal update to make the new features available in Telegram. Keep t
 - New groups receive an access-required notice and the owner receives a private request. They remain inactive until the pinned owner joins as an admin and activates them. The bot does not automatically leave, allowing the owner to approve it later.
 - Conflicting registrations show candidate names and grades privately, marked as requiring review. The bot never guesses a student's identity or edits registrations.
 
-## Owner commands
-
 ## Verified student join requests
 
 The new handler is ready but requires publishing and enabling Telegram's `chat_join_request` subscription before automatic approval starts. Preserve the published webhook URL and its secret, and retain existing allowed update types when adding this subscription. Never drop pending updates.
