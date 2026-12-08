@@ -5,7 +5,7 @@ Publish the portal update to make the new features available in Telegram. Keep t
 ## Included protections
 
 - New members receive a welcome message and the official Lovable verification link. No registered student details are posted publicly.
-- Join/leave service notices are removed. Welcome messages are queued for removal after two minutes, on the next group update; quiet groups may keep them longer.
+- Join/leave service notices are removed. Temporary bot messages in groups (warnings, welcomes and access notices) become eligible for deletion after 45 seconds. A minute cleanup schedule removes them without needing new group activity, normally around 45–105 seconds after sending; scheduler delays, traffic and permission failures can take longer. Private reports and intentional announcements are kept.
 - Non-admin incoming forwards are deleted and the member is muted until the owner unmutes them. Admins are exempt.
 - Six posts within ten seconds or three identical texts within ten seconds trigger a ten-minute mute, never a ban. Edited posts are still checked for links, forwards and explicit text but do not count as extra spam posts.
 - The existing school group has quiet hours set to 23:00–06:00 Ethiopia time (UTC+3). Non-admin posts during this time are deleted without muting solely for quiet hours. Other violations still apply. Admin announcements remain allowed.
@@ -53,3 +53,15 @@ The bot's incoming-forward filter does not stop people forwarding messages out. 
 This is a Telegram group setting, not a Bot API setting. See [Telegram's published instructions](https://telegram.org/blog/protected-content-delete-by-date-and-more). It is not a guarantee against someone recording the screen with another device.
 
 Uncaptioned adult photos/videos still require owner review; automatic text/link checks do not classify the visual contents of media.
+## Private owner announcement console
+
+Only the pinned owner account gets the private console. Other bot users retain the normal verification flow. The registered stable Telegram identity of `@bhsss_admin` is trusted for group posts; a copied username does not grant this exemption.
+
+1. Privately send `/start`, then enter the passcode saved as `TELEGRAM_ADMIN_PASSCODE` in Secrets. The bot attempts to delete that incoming passcode message. Sessions expire after two hours; five incorrect attempts lock entry for fifteen minutes.
+2. Send announcement text, a photo, or a document with a caption. The bot sends a private preview only. Media captions are limited to 1,024 characters.
+3. Say **edit it to look good**, use **Polish & Format**, or send **edit:** followed by your instructions. Polishing uses AI running credits, preserves the draft on failure, and does not post automatically. Review factual details before publishing.
+4. Use **replace:** followed by new text/caption for a manual replacement; **preview** shows the current version. You can also edit your original Telegram message to make a new draft.
+5. Say **post it on the group**, or select **Post to Group**. Posting is restricted to the school group and rechecks your and the bot's current admin status. Old preview buttons cannot publish a changed draft. Intentional announcements do not auto-delete.
+6. Send **cancel** to discard the draft, or **logout** to lock the console and clear it. `/whois` remains available while unlocked.
+
+If publishing has an uncertain delivery outcome, it will not automatically resend: check the group before creating another draft. Private moderation alerts remain available for review and unmuting.

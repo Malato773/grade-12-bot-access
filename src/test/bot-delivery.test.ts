@@ -20,6 +20,20 @@ import { telegramCall } from "@/lib/portal.server";
 
 afterEach(() => { state.writes.length = 0; vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 describe("persistent bot delivery tracking", () => {
+  it("queues group notices at 45 seconds, preserving private alerts and intentional announcements", async () => {
+    vi.stubEnv("TELEGRAM_BOT_TOKEN", "test-token");
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => new Response(JSON.stringify({ok:true,result:{message_id:123}}))));
+    const now = Date.now();
+    await telegramCall("sendMessage", {chat_id:-100123,text:"Warning"});
+    const notice = state.writes.find(w => String(w.data["key"]).startsWith("telegram_notice:"));
+    expect(notice).toBeDefined();
+    const queued = JSON.parse(String(notice?.data["value"]));
+    expect(queued.due).toBeGreaterThanOrEqual(now+45000); expect(queued.due).toBeLessThan(Date.now()+45001);
+    state.writes.length=0;
+    await telegramCall("sendMessage", {chat_id:42,text:"Private report"});
+    await telegramCall("sendMessage", {chat_id:-100123,text:"School announcement"}, {permanent:true});
+    expect(state.writes.some(w => String(w.data["key"]).startsWith("telegram_notice:"))).toBe(false);
+  });
   it.each([
     [{ ok: true, result: { message_id: 123 } }, "delivered", null],
     [{ ok: false, error_code: 403, description: "Forbidden: bot was blocked by the user" }, "blocked", 403],

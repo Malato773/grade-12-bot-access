@@ -99,8 +99,12 @@ export async function handleOwnerComposer(update: ModerationUpdate): Promise<boo
       else await telegramCall(draft.kind === "photo" ? "sendPhoto" : "sendDocument", { chat_id: MODERATION_OWNER_ID, [draft.kind === "photo" ? "photo" : "document"]: draft.file, caption: draft.text, ...extras });
       await send("👆 Private preview only — nothing posted. Target: Burka Harbu school group.");
     };
+    if (/^\/whois(?:@\w+)?(?:\s|$)/.test(text)) {
+      const { handleStudentLookup } = await import("./telegram-moderation.server");
+      await handleStudentLookup(update); return true;
+    }
     const action = isCallback ? /^compose:(polish|post|cancel|edit):([0-9]+)$/.exec(cb?.data ?? "") : null;
-    if (isCallback && (!action || action[2] !== session.draft?.id || session.draft.posted)) { await send("This preview is outdated. Send preview for your current draft."); return true; }
+    if (isCallback && (!action || !session.draft || action[2] !== session.draft.id || session.draft.posted)) { await send("This preview is outdated. Send preview for your current draft."); return true; }
     if (action?.[1] === "cancel" || /^\/?cancel$/i.test(text)) { session.draft = null; await save(); await send("Draft cancelled."); return true; }
     if (action?.[1] === "edit") { await send("Send ‘replace:’ followed by your new text/caption, or ‘edit:’ followed by editing instructions."); return true; }
     if (action?.[1] === "post" || /^(?:\/post|post(?: it| this| the message)?(?: (?:on|to|in) the group)?)\s*[.!]?$/i.test(text)) {
@@ -131,7 +135,7 @@ export async function handleOwnerComposer(update: ModerationUpdate): Promise<boo
     const replacement = /^replace:\s*/i.test(text);
     const kind = replacement && session.draft ? session.draft.kind : msg.photo?.length ? "photo" : msg.document ? "document" : "text";
     const file = replacement ? session.draft?.file : msg.photo?.[msg.photo.length - 1]?.file_id ?? msg.document?.file_id;
-    const content = replacement ? text.replace(/^replace:\s*/i, "") : msg.text ?? msg.caption ?? "";
+    const content = replacement ? text.replace(/^replace:\s*/i, "") : kind === "text" ? msg.text ?? "" : msg.caption ?? "";
     if ((!content && kind === "text") || content.length > (kind === "text" ? 4096 : 1024)) { await send("Send text, a photo or document. Captions must be at most 1,024 characters."); return true; }
     session.draft = draftSchema.parse({ id: String(update.update_id), text: content, source: msg.message_id, kind, ...(file ? { file } : {}) });
     await save(); await preview(); return true;

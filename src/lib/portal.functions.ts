@@ -511,7 +511,7 @@ export const adminBroadcast = createServerFn({ method: "POST" })
     let sent = 0, failed = 0;
     for (let i = 0; i < list.length; i += 10) {
       const results = await Promise.all(list.slice(i, i + 10).map((u) =>
-        telegramCall("sendMessage", { chat_id: u.chat_id, text: data.text, ...(reply_markup ? { reply_markup } : {}) }).then((r) => r.ok).catch(() => false)));
+        telegramCall("sendMessage", { chat_id: u.chat_id, text: data.text, ...(reply_markup ? { reply_markup } : {}) }, { permanent: true }).then((r) => r.ok).catch(() => false)));
       for (const ok of results) ok ? sent++ : failed++;
       await new Promise((r) => setTimeout(r, 400));
     }

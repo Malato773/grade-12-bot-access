@@ -50,7 +50,7 @@ export async function handleGroupFeatures(update: ModerationUpdate): Promise<boo
     const member = await telegramCall("getChatMember", { chat_id: message.chat.id, user_id: MODERATION_OWNER_ID });
     if (!member.ok || !isGroupAdmin(member.result?.status) || !(await claim(update.update_id))) return true;
     const options = decode(optionsSchema, await read(optionsKey), { quiet: null, forwards: true });
-    let response = "Owner controls: /quiet_hours HH:MM HH:MM (Ethiopia time), /quiet_off, /forward_on (block incoming forwards), /forward_off, /whois @username. Quiet hours delete non-admin posts without muting. Spam thresholds: 6 posts or 3 identical texts in 10 seconds, muted for 10 minutes. Welcome messages are cleaned after two minutes on the next group update.";
+    let response = "Owner controls: /quiet_hours HH:MM HH:MM (Ethiopia time), /quiet_off, /forward_on (block incoming forwards), /forward_off, /whois @username. Quiet hours delete non-admin posts without muting. Spam thresholds: 6 posts or 3 identical texts in 10 seconds, muted for 10 minutes. Temporary bot group notices are eligible for cleanup after 45 seconds.";
     if (command === "/quiet_hours") {
       const match = /^\/quiet_hours(?:@\w+)?\s+([01]\d|2[0-3]):([0-5]\d)\s+([01]\d|2[0-3]):([0-5]\d)$/.exec(message.text ?? "");
       if (!match) response = "Use /quiet_hours HH:MM HH:MM, for example /quiet_hours 23:00 06:00 (Ethiopia time).";
@@ -83,8 +83,7 @@ export async function handleGroupFeatures(update: ModerationUpdate): Promise<boo
   await telegramCall("deleteMessage", { chat_id: message.chat.id, message_id: message.message_id });
   const names = message.new_chat_members?.filter((m) => !m.is_bot).map((m) => m.first_name).join(", ");
   if (names) {
-    const welcome = await telegramCall("sendMessage", { chat_id: message.chat.id, ...(message.message_thread_id ? { message_thread_id: message.message_thread_id } : {}), text: `👋 Welcome ${names.slice(0, 600)} to ${message.chat.title ?? "our school group"}!\n\nPlease verify using the official portal. Keep posts school-related: no links, forwarded posts, adult content or spam. Your school records stay private.`, reply_markup: { inline_keyboard: [[{ text: "Verify on the school portal", url: PORTAL_URL }]] } });
-    if (welcome.ok && welcome.result?.message_id) await write(cleanupKey, JSON.stringify([...remaining.slice(-29), { id: welcome.result.message_id, at: now + 120000 }]));
+    await telegramCall("sendMessage", { chat_id: message.chat.id, ...(message.message_thread_id ? { message_thread_id: message.message_thread_id } : {}), text: `👋 Welcome ${names.slice(0, 600)} to ${message.chat.title ?? "our school group"}!\n\nPlease verify using the official portal. Keep posts school-related: no links, forwarded posts, adult content or spam. Your school records stay private.`, reply_markup: { inline_keyboard: [[{ text: "Verify on the school portal", url: PORTAL_URL }]] } });
   }
   return true;
 }

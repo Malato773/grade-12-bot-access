@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ethiopiaTime, isGroupAdmin, MODERATION_OWNER_ID, MUTED_PERMISSIONS, telegramUpdateSchema, violationReason, duringQuietHours, spamReason } from "@/lib/telegram-moderation-rules";
+import { ethiopiaTime, isGroupAdmin, MODERATION_OWNER_ID, TRUSTED_SCHOOL_ADMIN_ID, MUTED_PERMISSIONS, telegramUpdateSchema, violationReason, duringQuietHours, spamReason } from "@/lib/telegram-moderation-rules";
 
 const state = vi.hoisted(() => ({ settings: new Map<string, string>(), calls: [] as { method: string; body: Record<string, unknown> }[], status: "member", failDelete: false, failMute: false, ownerAdmin: true, botPermission: true, invitePermission: true, tagPermission: true, failApprove: false, failTag: false, failAlert: false, identity: "student", students: [] as { full_name: string; grade: string; section: string; stream: string | null; joined_at: string }[] }));
 vi.mock("@/lib/portal.server", () => ({
@@ -61,6 +61,13 @@ async function prepareEvent() {
 }
 
 describe("Telegram moderation policy", () => {
+  it("exempts the verified school admin from links and forwards, not a copied username", async () => {
+    state.settings.set("telegram_moderation_group:-100123", "enabled");
+    await handleGroupModeration({ update_id: 600, message: { ...message, from: { id: TRUSTED_SCHOOL_ADMIN_ID, username: "bhsss_admin" }, forward_origin: { type: "channel" } } });
+    expect(state.calls.some(c => c.method === "deleteMessage" || c.method === "restrictChatMember")).toBe(false);
+    await handleGroupModeration({ update_id: 601, message: { ...message, from: { id: 999, username: "bhsss_admin" } } });
+    expect(state.calls.some(c => c.method === "restrictChatMember")).toBe(true);
+  });
   it("detects links in captions and hidden Telegram entities", () => {
     expect(violationReason({ ...message, text: "", caption: "t.me/example" })).toBeTruthy();
     expect(violationReason({ ...message, text: "click here", entities: [{ type: "text_link" }] })).toBeTruthy();
