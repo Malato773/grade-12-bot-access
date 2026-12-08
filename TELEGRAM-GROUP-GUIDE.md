@@ -1,6 +1,6 @@
 # School group bot controls
 
-Publish the portal update to make the new features available in Telegram. Keep the bot's Delete Messages and Restrict Users permissions enabled.
+The Telegram composer update is published and the minute temporary-notice cleanup schedule is active. Its published endpoint was checked with and without authentication. Keep the bot's Delete Messages and Restrict Users permissions enabled.
 
 ## Included protections
 
