@@ -30,3 +30,5 @@
 - [x] Add secret-managed owner console, logout, drafts, previews, polishing, and explicit school-group posting; tests and live sample polishing passed.
 - [x] Test and publish the Telegram update; all 101 tests passed, live AI sample polishing passed, and live cleanup authenticated successfully.
 - [ ] Confirm real owner draft → polish → post and a real temporary group notice disappearing; requires owner use in Telegram.
+
+- [ ] Upgrade the private owner console to conversational AI, concise cards and commands; verify safe posting and session clearing.
